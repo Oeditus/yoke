@@ -167,14 +167,29 @@ defmodule Yoke.CLI.Fix do
 
         case Yoke.CI.FixFromReview.verify_checkout(identity, File.cwd!()) do
           :ok ->
-            prompt = Yoke.CI.FixFromReview.build_prompt(findings)
-
             if opts[:dry_run] do
+              prompt = Yoke.CI.FixFromReview.build_prompt(findings)
               IO.puts(Formatter.format_info("Dry run: the following prompt would be sent.\n"))
               IO.puts(prompt)
               1
             else
-              dispatch_to_agent(prompt, opts)
+              %{applied: applied, remaining: remaining} =
+                Yoke.CI.FixFromReview.apply_patches(findings, File.cwd!())
+
+              if applied != [] do
+                IO.puts(
+                  Formatter.format_info(
+                    "Applied #{length(applied)} finding patch(es) directly without a model turn."
+                  )
+                )
+              end
+
+              if remaining == [] do
+                0
+              else
+                prompt = Yoke.CI.FixFromReview.build_prompt(remaining)
+                dispatch_to_agent(prompt, opts)
+              end
             end
 
           {:error, reason} ->

@@ -137,7 +137,7 @@ defmodule Yoke.CI.Artifact do
   defp normalize_suppressed(_), do: []
 
   defp normalize_finding(finding) do
-    %{
+    base = %{
       "id" => finding.id,
       "file" => finding.file,
       "line" => finding.line,
@@ -148,6 +148,11 @@ defmodule Yoke.CI.Artifact do
       "fix_suggestion" => finding.fix_suggestion,
       "gating" => Findings.at_or_above?(finding.severity, "high") and finding.kind == "issue"
     }
+
+    case Map.get(finding, :patch) do
+      patch when is_binary(patch) and patch != "" -> Map.put(base, "patch", patch)
+      _ -> base
+    end
   end
 
   # A transcript is the model's own words about the diff, which is exactly

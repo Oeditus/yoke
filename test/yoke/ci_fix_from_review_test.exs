@@ -198,6 +198,38 @@ defmodule Yoke.CI.FixFromReviewTest do
     end
   end
 
+  describe "apply_patches/2" do
+    test "applies valid unified diffs directly without a model turn and leaves unpatched or broken ones in remaining",
+         %{tmp_dir: dir} do
+      init_repo(dir)
+
+      good_patch = """
+      --- a/README.md
+      +++ b/README.md
+      @@ -1 +1 @@
+      -hello
+      +hello fixed
+      """
+
+      bad_patch = """
+      --- a/README.md
+      +++ b/README.md
+      @@ -1 +1 @@
+      -does not match
+      +nope
+      """
+
+      f_good = atom_finding(%{id: 1, file: "README.md", patch: good_patch})
+      f_bad = atom_finding(%{id: 2, file: "README.md", patch: bad_patch})
+      f_plain = atom_finding(%{id: 3, file: "README.md"})
+
+      result = FixFromReview.apply_patches([f_good, f_bad, f_plain], dir)
+      assert Enum.map(result.applied, & &1.id) == [1]
+      assert Enum.map(result.remaining, & &1.id) == [2, 3]
+      assert File.read!(Path.join(dir, "README.md")) == "hello fixed\n"
+    end
+  end
+
   describe "usage/0" do
     test "documents the new flags" do
       usage = FixFromReview.usage()

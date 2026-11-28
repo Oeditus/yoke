@@ -79,7 +79,7 @@ defmodule Yoke.CI.FixFromReview do
   # them that way), while the fix-prompt builder expects atom keys. Normalising
   # here keeps the two representations from leaking into each other.
   defp normalize_finding(%{} = finding) do
-    %{
+    base = %{
       id: Map.get(finding, "id"),
       file: Map.get(finding, "file"),
       line: Map.get(finding, "line"),
@@ -89,6 +89,11 @@ defmodule Yoke.CI.FixFromReview do
       kind: Map.get(finding, "kind"),
       fix_suggestion: Map.get(finding, "fix_suggestion") || ""
     }
+
+    case Map.get(finding, "patch") do
+      patch when is_binary(patch) and patch != "" -> Map.put(base, :patch, patch)
+      _ -> base
+    end
   end
 
   defp normalize_finding(_), do: nil
@@ -111,6 +116,57 @@ defmodule Yoke.CI.FixFromReview do
       {:error,
        "The artifact does not record the reviewed head commit, so fixes cannot be verified. " <>
          "Re-run `yoke review` to produce an artifact with identity."}
+    end
+  end
+
+  @doc """
+  Applies findings that carry a machine-readable unified diff `:patch` directly
+  to `cwd` via `git apply`, without requiring a model turn (`docs/YAAS.md` Phase 4).
+
+  Each patch is verified with `git apply --check` first so a stale or malformed
+  diff never partially mutates the working tree; any finding without a patch or
+  whose patch does not apply cleanly is returned in `:remaining` so the caller
+  can fall back to the agent prompt.
+  """
+  @spec apply_patches([map()], String.t()) :: %{applied: [map()], remaining: [map()]}
+  def apply_patches(findings, cwd) when is_list(findings) and is_binary(cwd) do
+    findings
+    |> Enum.sort_by(&severity_rank/1, :desc)
+    |> Enum.reduce(%{applied: [], remaining: []}, fn finding, acc ->
+      case Map.get(finding, :patch) do
+        patch when is_binary(patch) and patch != "" ->
+          if apply_single_patch(patch, cwd) == :ok do
+            %{acc | applied: acc.applied ++ [finding]}
+          else
+            %{acc | remaining: acc.remaining ++ [finding]}
+          end
+
+        _ ->
+          %{acc | remaining: acc.remaining ++ [finding]}
+      end
+    end)
+  end
+
+  defp apply_single_patch(patch, cwd) do
+    tmp_path =
+      Path.join(
+        System.tmp_dir!(),
+        "yoke-patch-#{System.unique_integer([:positive, :monotonic])}.diff"
+      )
+
+    content = if String.ends_with?(patch, "\n"), do: patch, else: patch <> "\n"
+
+    try do
+      with :ok <- File.write(tmp_path, content),
+           {_out, 0} <-
+             System.cmd("git", ["apply", "--check", tmp_path], cd: cwd, stderr_to_stdout: true),
+           {_out, 0} <- System.cmd("git", ["apply", tmp_path], cd: cwd, stderr_to_stdout: true) do
+        :ok
+      else
+        _ -> :error
+      end
+    after
+      File.rm(tmp_path)
     end
   end
 

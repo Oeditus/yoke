@@ -160,23 +160,32 @@ defmodule Yoke.PRReview.Findings do
     description = Map.get(finding, "description")
     severity = normalize_label(Map.get(finding, "severity"))
     fix = Map.get(finding, "fix_suggestion", "")
+    patch = normalize_patch(Map.get(finding, "patch"))
     kind = finding_kind(finding, severity, fix)
 
     if is_integer(id) and id > 0 and nullable_file?(file) and line != :invalid and
          nonblank?(title) and nonblank?(description) and severity in @severities and
-         is_binary(fix) and kind in ["issue", "endorsement"] and
+         is_binary(fix) and patch != :invalid and kind in ["issue", "endorsement"] and
          not self_retracting?(title, description) do
-      {:ok,
-       %{
-         id: id,
-         file: file,
-         line: line,
-         title: title,
-         description: description,
-         severity: severity,
-         kind: kind,
-         fix_suggestion: if(kind == "endorsement", do: "", else: fix)
-       }}
+      base = %{
+        id: id,
+        file: file,
+        line: line,
+        title: title,
+        description: description,
+        severity: severity,
+        kind: kind,
+        fix_suggestion: if(kind == "endorsement", do: "", else: fix)
+      }
+
+      normalized =
+        if kind == "issue" and is_binary(patch) do
+          Map.put(base, :patch, patch)
+        else
+          base
+        end
+
+      {:ok, normalized}
     else
       :error
     end
@@ -244,6 +253,14 @@ defmodule Yoke.PRReview.Findings do
 
   defp nullable_file?(nil), do: true
   defp nullable_file?(value), do: nonblank?(value)
+
+  defp normalize_patch(nil), do: nil
+
+  defp normalize_patch(value) when is_binary(value) do
+    if String.trim(value) == "", do: nil, else: value
+  end
+
+  defp normalize_patch(_), do: :invalid
 
   defp nonblank?(value), do: is_binary(value) and String.trim(value) != ""
 end

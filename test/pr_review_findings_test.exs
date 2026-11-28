@@ -363,4 +363,26 @@ defmodule Yoke.PRReview.FindingsTest do
       assert parsed.title =~ "retract"
     end
   end
+
+  describe "machine-readable patch field" do
+    test "preserves a valid unified diff patch on issues" do
+      diff = "--- a/lib/example.ex\n+++ b/lib/example.ex\n@@ -1 +1 @@\n-old\n+new\n"
+      assert {:ok, [parsed]} = Findings.parse(envelope([finding(%{"patch" => diff})]))
+      assert parsed.patch == diff
+    end
+
+    test "drops patch on endorsements and rejects non-binary patch values" do
+      diff = "--- a/lib/example.ex\n+++ b/lib/example.ex\n@@ -1 +1 @@\n-old\n+new\n"
+
+      endorsement =
+        finding(%{"kind" => "endorsement", "severity" => "info", "patch" => diff})
+
+      assert {:ok, [parsed]} = Findings.parse(envelope([endorsement]))
+      refute Map.has_key?(parsed, :patch)
+
+      for bad <- [42, true, [], %{}] do
+        assert {:error, _} = Findings.parse(envelope([finding(%{"patch" => bad})]))
+      end
+    end
+  end
 end

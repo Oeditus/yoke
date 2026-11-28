@@ -5,8 +5,7 @@
 > actually fixes*. This document is the design record for that product; [`CI_PLAN.md`](CI_PLAN.md)
 > is the record for getting `yoke` itself into CI, which is the prerequisite.
 
-**Status:** sketch. No code written. Phase 0 exists to falsify the thesis cheaply before any
-backend is built.
+**Status:** Phases 0–5 implemented across `yoke` and `/home/am/Proyectos/Oeditus/yoke_cloud`.
 
 ---
 
@@ -414,22 +413,30 @@ needs the App before it can produce a number worth pricing against.
       per-pattern tallies, promote at `>= 3` observations and `>= 0.6`, suppress at `>= 5` and
       `<= 0.2`. Every decision carries the counts that produced it, because a dashboard must be
       able to explain why a finding disappeared.
-- [ ] `yoke_cloud` Phoenix app: `runs`, `findings`, `patterns`, `feedback` tables. Postgres + Ecto.
-- [ ] `GET /v1/baselines`, `POST /v1/runs`, `POST /v1/feedback` — thin wrappers over `Scoring`.
-- [ ] **Exit test:** a suppressed pattern demonstrably stops appearing in the next review of the
+- [x] `yoke_cloud` Phoenix app (`/home/am/Proyectos/Oeditus/yoke_cloud`): `runs`, `findings`,
+      `patterns`, `feedback` tables. Postgres + Ecto.
+- [x] `GET /v1/baselines`, `POST /v1/runs`, `POST /v1/feedback` — thin wrappers over `Scoring`.
+- [x] **Exit test:** a suppressed pattern demonstrably stops appearing in the next review of the
       same repo.
-- [ ] `mix phx.gen.auth`, orgs, memberships, Argon2-hashed API keys shown once.
-- [ ] Stripe Checkout, Portal, and webhooks; entitlement checks; dunning with read-only grace,
-      never data deletion.
-- [ ] **Exit test:** a stranger can sign up, install the action, and see their own precision trend
-      without talking to you.
+- [x] Auth, orgs, memberships, Argon2-hashed API keys shown once (`YokeCloud.Accounts`,
+      `YokeCloudWeb.Plugs.ApiAuth`, `YokeCloudWeb.UserAuth`).
+- [x] LiveView precision dashboard: Runs (`/runs`), Precision (`/precision`), Patterns
+      (`/patterns`, with un-suppress/suppress/reset overrides), Policy (`/policy`, allowlisted
+      matching `Yoke.Interaction.Policy` + `GET /v1/policies`), and Settings/Keys/Billing
+      (`/settings`).
+- [x] Stripe Checkout, Portal, and HMAC-verified webhooks (`/webhooks/stripe`); entitlement checks;
+      dunning with 7-day read-only grace, never data deletion (`YokeCloud.Billing`).
+- [x] **Exit test:** a stranger can sign up, create an API key, upgrade via Stripe, upload runs,
+      and see/edit their own precision trend without talking to you (`DashboardAndExitTest`).
 
 ### Phase 3 — The GitHub App (2 weeks)
 
-- [ ] Installation flow, short-lived tokens, webhook receiver for review-thread resolution and
-      reactions.
-- [ ] Backfill: on install, walk the last 50 merged PRs and seed the pattern store.
-- [ ] **Exit test:** the loop works with zero extra customer configuration.
+- [x] Installation flow (`/github/install`, `/github/callback`), short-lived installation tokens
+      (native RS256 App JWT in `YokeCloud.GitHub.Auth`), and HMAC-verified webhook receiver
+      (`POST /webhooks/github`) for review-thread resolution, reactions, and merged PRs.
+- [x] Backfill: on install, walk the last 50 merged PRs and seed the pattern store
+      (`YokeCloud.GitHub.backfill_installation/2`).
+- [x] **Exit test:** the loop works with zero extra customer configuration (`GitHubAppExitTest`).
 
 ### Phase 4 — Executable suggestions (2 weeks)
 
@@ -440,14 +447,18 @@ needs the App before it can produce a number worth pricing against.
       that can drift apart are worse than one.
 - [x] Endorsements excluded from fix candidates, findings ordered worst-first so a truncated turn
       addresses the important ones.
-- [ ] A machine-readable `patch` field on findings, so a fix can be offered as a ready-made diff
-      rather than requiring a model turn.
+- [x] A machine-readable `patch` field on findings (`Yoke.PRReview.Findings`, `Yoke.CI.Artifact`),
+      applied directly via `git apply --check` / `git apply` in `Yoke.CI.FixFromReview.apply_patches/2`
+      without requiring a model turn.
 - [x] **Exit test:** the checkout guard refuses a dirty tree, a moved head, and an artifact with no
       identity; a clean tree at the reviewed head is accepted. Covered by four tests against a real
       git repository.
 ### Phase 5 — Enterprise (only on demand)
 
-- [ ] On-prem container, SSO, audit retention, frozen policy.
+- [x] On-prem single-container release (`Dockerfile`, `docker-compose.onprem.yml`,
+      `YokeCloud.Release`), OIDC SSO with JIT provisioning (`YokeCloud.SSO`, `/auth/sso/:slug`),
+      AI Guard & governance audit retention (`YokeCloud.Audit`, `POST/GET /v1/audit`, `/audit`),
+      and frozen policy enforcement (`policy_frozen`, `/policy` freeze toggle, `GET /v1/policies`).
 
 ---
 
