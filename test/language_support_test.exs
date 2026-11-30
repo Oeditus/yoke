@@ -4,7 +4,7 @@ defmodule Yoke.LanguageSupportTest do
   alias Yoke.BashTracker
   alias Yoke.Plugin.DefaultTools
 
-  test "Ragex and Metastatic expose Go, JavaScript, TypeScript, and Ruby support" do
+  test "Ragex and Metastatic expose Go, JavaScript, TypeScript, Ruby, and C++ support" do
     assert Ragex.Languages.supported?(:go)
     assert {:ok, Metastatic.Adapters.Go} = Ragex.Languages.get_adapter(:go)
     assert Ragex.LanguageSupport.detect_language("cmd/server/main.go") == :go
@@ -24,6 +24,13 @@ defmodule Yoke.LanguageSupportTest do
     assert {:ok, Metastatic.Adapters.Ruby} = Ragex.Languages.get_adapter(:ruby)
     assert Ragex.LanguageSupport.detect_language("lib/app.rb") == :ruby
     assert is_boolean(Ragex.Languages.available?(:ruby))
+
+    assert Ragex.Languages.supported?(:cpp)
+    assert {:ok, Metastatic.Adapters.Cpp} = Ragex.Languages.get_adapter(:cpp)
+    assert Ragex.Languages.validator(:cpp) == Ragex.Editor.Validators.Cpp
+    assert Ragex.LanguageSupport.detect_language("src/main.cpp") == :cpp
+    assert Ragex.LanguageSupport.detect_language("include/widget.hpp") == :cpp
+    assert is_boolean(Ragex.Languages.available?(:cpp))
   end
 
   test "Ragex exposes the Prisma language-scoped plugin and analysis bridge" do
@@ -39,6 +46,7 @@ defmodule Yoke.LanguageSupportTest do
     assert :go in Ragex.Plugins.MetaCredo.languages()
     assert :javascript in Ragex.Plugins.MetaCredo.languages()
     assert :typescript in Ragex.Plugins.MetaCredo.languages()
+    assert :cpp in Ragex.Plugins.MetaCredo.languages()
 
     assert "cmd/" in MetaCredo.Config.default_included_paths()
     assert "assets/js/" in MetaCredo.Config.default_included_paths()
@@ -167,9 +175,67 @@ defmodule Yoke.LanguageSupportTest do
     end
   end
 
+  test "write_file validates C++ syntax when a C++ parser or compiler is available" do
+    tmp_dir =
+      Path.join(System.tmp_dir!(), "yoke_cpp_write_#{System.unique_integer([:positive])}")
+
+    File.mkdir_p!(tmp_dir)
+
+    try do
+      valid_path = Path.join(tmp_dir, "math.cpp")
+      valid_code = "namespace math {\nint add(int a, int b) { return a + b; }\n}\n"
+
+      assert {:ok, _} =
+               DefaultTools.write_file(%{"path" => valid_path, "content" => valid_code})
+
+      assert File.read!(valid_path) == valid_code
+
+      local_include_path = Path.join(tmp_dir, "uses_local.cpp")
+
+      local_include_code =
+        "#include \"project_local.hpp\"\nint f() { return 42; }\n"
+
+      assert {:ok, _} =
+               DefaultTools.write_file(%{
+                 "path" => local_include_path,
+                 "content" => local_include_code
+               })
+
+      assert File.read!(local_include_path) == local_include_code
+
+      c_header_path = Path.join(tmp_dir, "legacy.h")
+      c_header_code = "int class;\n"
+
+      assert {:ok, _} =
+               DefaultTools.write_file(%{"path" => c_header_path, "content" => c_header_code})
+
+      assert File.read!(c_header_path) == c_header_code
+
+      if cpp_validator_ready?() do
+        invalid_path = Path.join(tmp_dir, "broken.cpp")
+
+        assert {:error, cpp_err} =
+                 DefaultTools.write_file(%{
+                   "path" => invalid_path,
+                   "content" => "int broken( { return 1; }\n"
+                 })
+
+        assert cpp_err =~ ~r/C\+\+ (?:syntax|validation) error/
+        refute File.exists?(invalid_path)
+      end
+    after
+      File.rm_rf!(tmp_dir)
+    end
+  end
+
   defp ruby_parser_ready? do
     Code.ensure_loaded?(Metastatic.Adapters.Ruby) and
       Metastatic.Adapters.Ruby.available?() and
       match?({:ok, _}, Metastatic.Adapters.Ruby.parse("1"))
+  end
+
+  defp cpp_validator_ready? do
+    (Code.ensure_loaded?(Metastatic.Adapters.Cpp) and Metastatic.Adapters.Cpp.available?()) or
+      Enum.any?(["clang++", "g++", "c++"], &(System.find_executable(&1) != nil))
   end
 end

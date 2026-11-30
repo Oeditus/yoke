@@ -516,6 +516,7 @@ defmodule Yoke.Plugin.DefaultTools do
          :ok <- validate_go_write(path, content),
          :ok <- validate_js_ts_write(path, content),
          :ok <- validate_ruby_write(path, content),
+         :ok <- validate_cpp_write(path, content),
          :ok <- path |> Path.dirname() |> File.mkdir_p(),
          :ok <- File.write(path, content) do
       {:ok, "Successfully wrote #{byte_size(content)} bytes to #{path}"}
@@ -1308,4 +1309,63 @@ defmodule Yoke.Plugin.DefaultTools do
       String.contains?(reason, "LoadError") or
       String.contains?(reason, "GemNotFound")
   end
+
+  @cpp_write_extensions [".cpp", ".cxx", ".cc", ".hpp", ".hxx", ".ipp", ".hh"]
+
+  defp validate_cpp_write(path, content) do
+    if Path.extname(path) in @cpp_write_extensions do
+      cond do
+        Code.ensure_loaded?(Metastatic.Adapters.Cpp) and Metastatic.Adapters.Cpp.available?() ->
+          validate_cpp_via_metastatic(path, content)
+
+        Code.ensure_loaded?(Ragex.Editor.Validators.Cpp) and not local_cpp_include?(content) ->
+          validate_cpp_via_ragex(path, content)
+
+        true ->
+          :ok
+      end
+    else
+      :ok
+    end
+  rescue
+    _ -> :ok
+  end
+
+  defp validate_cpp_via_metastatic(path, content) do
+    case Metastatic.Adapters.Cpp.parse(content) do
+      {:ok, _ast} ->
+        :ok
+
+      {:error, "C++ parser " <> _} ->
+        :ok
+
+      {:error, reason} ->
+        {:error, "C++ syntax error for '#{path}': #{reason}"}
+    end
+  end
+
+  defp validate_cpp_via_ragex(path, content) do
+    # credo:disable-for-lines:2
+    with {:error, [_ | _] = errors} <-
+           apply(Ragex.Editor.Validators.Cpp, :validate, [content, [path: path]]),
+         %{message: message} <- Enum.find(errors, &(Map.get(&1, :severity) == :error)),
+         false <- cpp_missing_header_error?(message) do
+      {:error, "C++ validation error for '#{path}': #{message}"}
+    else
+      _ -> :ok
+    end
+  end
+
+  defp local_cpp_include?(content) when is_binary(content) do
+    Regex.match?(~r/^\s*#\s*include\s+"/m, content)
+  end
+
+  defp cpp_missing_header_error?(message) when is_binary(message) do
+    Regex.match?(
+      ~r/\.(?:h|hh|hpp|hxx|ipp|inc):|file not found|No such file/i,
+      message
+    )
+  end
+
+  defp cpp_missing_header_error?(_), do: false
 end

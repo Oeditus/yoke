@@ -520,12 +520,16 @@ defmodule Yoke.PRReview.Markdown do
   defp infer_language(file) when is_binary(file) do
     case Path.extname(file) do
       ext when ext in [".ex", ".exs"] -> "elixir"
+      ext when ext in [".erl", ".hrl"] -> "erlang"
       ext when ext in [".rs"] -> "rust"
       ext when ext in [".js", ".jsx", ".mjs", ".cjs"] -> "javascript"
       ext when ext in [".ts", ".tsx", ".mts", ".cts"] -> "typescript"
       ext when ext in [".py"] -> "python"
       ext when ext in [".rb"] -> "ruby"
       ext when ext in [".go"] -> "go"
+      ext when ext in [".java"] -> "java"
+      ext when ext in [".cpp", ".cxx", ".cc", ".hpp", ".hxx", ".ipp", ".hh"] -> "cpp"
+      ext when ext in [".c", ".h"] -> "c"
       ext when ext in [".lfe"] -> "lisp"
       ext when ext in [".hs", ".lhs"] -> "haskell"
       ext when ext in [".json"] -> "json"

@@ -271,7 +271,20 @@ defmodule Yoke.Audit.Profiles do
       gate_detector: :task_runners
     },
     "cpp" => %{
-      source_globs: ["src/**/*.cpp", "src/**/*.hpp", "src/**/*.cc", "include/**/*.hpp"],
+      source_globs: [
+        "src/**/*.cpp",
+        "src/**/*.hpp",
+        "src/**/*.cc",
+        "src/**/*.cxx",
+        "src/**/*.hxx",
+        "src/**/*.ipp",
+        "src/**/*.hh",
+        "include/**/*.hpp",
+        "include/**/*.hxx",
+        "include/**/*.ipp",
+        "include/**/*.hh",
+        "include/**/*.h"
+      ],
       test_globs: ["tests/**/*.cpp", "test/**/*.cpp"],
       test_mapping: nil,
       inline_test_regex: nil,

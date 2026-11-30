@@ -113,7 +113,7 @@ defmodule Yoke.MixProject do
   # Opt-in source override for validating changes before a Ragex Hex release.
   defp ragex_dep do
     case System.get_env("LOCAL_RAGEX") do
-      nil -> {:ragex, "~> 0.47"}
+      nil -> {:ragex, "~> 0.48"}
       path -> {:ragex, path: Path.expand(path), override: true}
     end
   end

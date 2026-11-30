@@ -22,7 +22,7 @@ defmodule Yoke.Practices do
     "javascript" => ["package.json", "*.js", "*.jsx"],
     "go" => ["go.mod", "*.go"],
     "c" => ["*.c", "*.h"],
-    "cpp" => ["*.cpp", "*.hpp", "*.cc", "*.cxx", "*.hxx", "*.c++"],
+    "cpp" => ["*.cpp", "*.hpp", "*.cc", "*.cxx", "*.hxx", "*.ipp", "*.hh", "*.c++"],
     "java" => ["pom.xml", "build.gradle", "*.java"],
     "kotlin" => ["build.gradle.kts", "*.kt"],
     "ruby" => ["Gemfile", "*.rb"],

@@ -12,7 +12,7 @@ defmodule Yoke.Linter do
         name: "metacredo",
         aliases: ["meta_credo", "meta-credo"],
         description:
-          "Cross-language static analysis via MetaCredo (~70 security, warning, design, readability, and refactoring checks across Elixir, Go, JS/TS, Rust, Python, Ruby, etc.)",
+          "Cross-language static analysis via MetaCredo (~70 security, warning, design, readability, and refactoring checks across Elixir, Go, JS/TS, Rust, Python, Ruby, C++, etc.)",
         docs: "https://hexdocs.pm/metacredo"
       },
       %{
