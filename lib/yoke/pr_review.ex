@@ -1364,8 +1364,6 @@ defmodule Yoke.PRReview do
     |> MapSet.new()
   end
 
-  defp extract_code_identifiers(_), do: MapSet.new()
-
   defp extract_significant_words(text) when is_binary(text) do
     text
     |> String.downcase()
