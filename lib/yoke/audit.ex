@@ -564,12 +564,10 @@ defmodule Yoke.Audit do
       [
         case Yoke.ElixirPlugins.format_summary(Map.get(facts, :elixir_plugins)) do
           "" -> nil
-          nil -> nil
           summary -> "\n\n**Elixir Language Plugins (diff)**\n- #{summary}"
         end,
         case Yoke.CurePlugins.format_summary(Map.get(facts, :cure_plugins)) do
           "" -> nil
-          nil -> nil
           summary -> "\n\n**Cure Language Plugins & Proof Metrics**\n- #{summary}"
         end
       ]
