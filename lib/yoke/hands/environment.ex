@@ -10,7 +10,7 @@ defmodule Yoke.Hands.Environment do
   """
 
   @default_path "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"
-  @inherited_paths ~w(MIX_HOME HEX_HOME MIX_ARCHIVES ERL_HOME)
+  @inherited_paths ~w(MIX_HOME HEX_HOME MIX_ARCHIVES ERL_HOME CURE_HOME CURE_ESCRIPT)
   @erts_env_vars ~w(ROOTDIR BINDIR EMU PROGNAME)
 
   @type entry :: {String.t(), String.t() | nil}

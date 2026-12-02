@@ -14,14 +14,15 @@ defmodule Yoke.CLI.Doctor do
 
   @doc "Runs all diagnostic checks and prints or returns a report."
   def run(workspace \\ File.cwd!(), opts \\ []) do
-    checks = [
-      check_runtime(),
-      check_workspace(workspace),
-      check_provider(workspace, opts),
-      check_git(workspace),
-      check_tools(),
-      check_optional_features()
-    ]
+    checks =
+      [
+        check_runtime(),
+        check_workspace(workspace),
+        check_provider(workspace, opts),
+        check_git(workspace),
+        check_tools(),
+        check_optional_features()
+      ] ++ maybe_check_cure(workspace, opts)
 
     all_ok? = Enum.all?(checks, fn %{status: status} -> status == :ok end)
     status = if all_ok?, do: :ok, else: :error
@@ -31,6 +32,61 @@ defmodule Yoke.CLI.Doctor do
       checks: checks,
       summary: format_report(checks, status)
     }
+  end
+
+  @doc """
+  Checks Cure toolchain health for a Cure workspace: `cure` executable & version,
+  `cure.json` presence, and `Ragex.Cure.Loader` availability.
+  """
+  @spec check_cure_toolchain(String.t(), keyword()) :: map()
+  def check_cure_toolchain(workspace \\ File.cwd!(), opts \\ []) do
+    cure_bin = Keyword.get_lazy(opts, :cure_bin, &find_cure_bin/0)
+    has_manifest? = File.regular?(Path.join(workspace, "cure.json"))
+    loader_available? = Code.ensure_loaded?(Ragex.Cure.Loader)
+
+    if is_binary(cure_bin) and cure_bin != "" do
+      version = Keyword.get_lazy(opts, :cure_version, fn -> read_cure_version(cure_bin) end)
+
+      %{
+        category: "Cure Toolchain",
+        status: :ok,
+        details:
+          "#{version || "cure"} at #{cure_bin} | cure.json: #{has_manifest?} | MetaAST loader: #{loader_available?}"
+      }
+    else
+      %{
+        category: "Cure Toolchain",
+        status: :warning,
+        details:
+          "cure executable not found in PATH/CURE_HOME | cure.json: #{has_manifest?} | MetaAST loader: #{loader_available?}"
+      }
+    end
+  end
+
+  defp maybe_check_cure(workspace, opts) do
+    include? =
+      Keyword.get(opts, :include_cure, false) or
+        "cure" in Yoke.Practices.detect_languages(workspace)
+
+    if include?, do: [check_cure_toolchain(workspace, opts)], else: []
+  end
+
+  defp find_cure_bin do
+    if Code.ensure_loaded?(Ragex.Cure.Loader) and
+         function_exported?(Ragex.Cure.Loader, :find_executable, 0) do
+      Ragex.Cure.Loader.find_executable() || System.find_executable("cure")
+    else
+      System.find_executable("cure")
+    end
+  end
+
+  defp read_cure_version(cure_bin) do
+    case System.cmd(cure_bin, ["version"], stderr_to_stdout: true) do
+      {out, 0} -> out |> String.trim() |> String.split("\n") |> List.first()
+      _ -> nil
+    end
+  rescue
+    _ -> nil
   end
 
   @doc "Reports build-time optional features without loading applications, NIFs, or models."
