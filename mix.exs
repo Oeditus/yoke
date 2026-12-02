@@ -8,7 +8,7 @@ defmodule Yoke.MixProject do
   def project do
     [
       app: :yoke,
-      version: "0.35.0",
+      version: "0.35.1",
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
@@ -99,7 +99,7 @@ defmodule Yoke.MixProject do
       {:excoveralls, "~> 0.18", only: :test, runtime: false},
       # Scans mix.lock for known security vulnerabilities (`mix deps.audit`)
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false}
-    ] ++ embeddings_deps()
+    ] ++ metastatic_dep() ++ embeddings_deps()
   end
 
   # Opt-in source override for validating fixes before an Md Hex release.
@@ -115,6 +115,14 @@ defmodule Yoke.MixProject do
     case System.get_env("LOCAL_RAGEX") do
       nil -> {:ragex, "~> 0.48"}
       path -> {:ragex, path: Path.expand(path), override: true}
+    end
+  end
+
+  # Opt-in source override for validating changes before a Metastatic Hex release.
+  defp metastatic_dep do
+    case System.get_env("LOCAL_METASTATIC") do
+      nil -> []
+      path -> [{:metastatic, path: Path.expand(path), override: true}]
     end
   end
 
