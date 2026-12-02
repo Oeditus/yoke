@@ -517,6 +517,7 @@ defmodule Yoke.Plugin.DefaultTools do
          :ok <- validate_js_ts_write(path, content),
          :ok <- validate_ruby_write(path, content),
          :ok <- validate_cpp_write(path, content),
+         :ok <- validate_cure_write(path, content),
          :ok <- path |> Path.dirname() |> File.mkdir_p(),
          :ok <- File.write(path, content) do
       {:ok, "Successfully wrote #{byte_size(content)} bytes to #{path}"}
@@ -532,8 +533,11 @@ defmodule Yoke.Plugin.DefaultTools do
         if String.contains?(content, target) do
           updated = String.replace(content, target, replacement)
 
-          case File.write(path, updated) do
-            :ok -> {:ok, "Successfully replaced target text in #{path}"}
+          with :ok <- validate_cure_write(path, updated),
+               :ok <- File.write(path, updated) do
+            {:ok, "Successfully replaced target text in #{path}"}
+          else
+            {:error, reason} when is_binary(reason) -> {:error, reason}
             {:error, reason} -> {:error, "Failed to write to file '#{path}': #{inspect(reason)}"}
           end
         else
@@ -1368,4 +1372,14 @@ defmodule Yoke.Plugin.DefaultTools do
   end
 
   defp cpp_missing_header_error?(_), do: false
+
+  defp validate_cure_write(path, content) do
+    if Path.extname(path) == ".cure" do
+      Yoke.Cure.AST.validate_syntax(content, path: path)
+    else
+      :ok
+    end
+  rescue
+    _ -> :ok
+  end
 end

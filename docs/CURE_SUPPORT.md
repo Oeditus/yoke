@@ -18,3 +18,16 @@ Yoke provides first-class support for the [Cure](https://cure-lang.org) dependen
 ### Environment & Diagnostics
 - **`Yoke.Hands.Environment`**: Preserves `CURE_HOME` and `CURE_ESCRIPT` in scrubbed subprocess environments so `cure` invocations and `Ragex.Cure.Loader` always find the user's Cure installation.
 - **`Yoke.CLI.Doctor`**: Automatically adds a **Cure Toolchain** diagnostic check in Cure workspaces, reporting `cure` executable/version, `cure.json` presence, and `Ragex.Cure.Loader` availability.
+
+## Phase 2: Bare-MetaAST Engine & Write-Time Validation
+
+### In-Process Bare-MetaAST Interface (`Yoke.Cure.AST`)
+Cure's native AST is already bare MetaAST 3-tuples (`{type, meta, children}`). `Yoke.Cure.AST` safely loads the Cure compiler beams via `Ragex.Cure.Loader.ensure_loaded/0` (never clobbering host modules) and exposes:
+- `parse/1`, `parse_file/1`, and `unparse/1` via `Metastatic.Adapters.Cure`.
+- `validate_syntax/2` with line/column diagnostics via `Ragex.Editor.Validators.Cure`.
+- `walk/3` (pre-order accumulator traversal) and `transform/2` (bottom-up AST rewriting).
+- `line_of/1`, `column_of/1`, and `summarize/1` (extracting modules, `proof` containers, `fsm` containers, functions, `|>` pipe calls, and `proof chain` blocks).
+
+### Write-Time Syntax Guard (`Yoke.Plugin.DefaultTools`)
+- Both `write_file/1` and `replace_file/1` now validate `.cure` edits in-process via `Yoke.Cure.AST.validate_syntax/2` before writing to disk, catching syntax errors immediately with exact line/column feedback.
+
