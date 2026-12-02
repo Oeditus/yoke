@@ -255,6 +255,24 @@ defmodule Yoke.Plugin.DefaultTools do
         execute: &evaluate_elixir/1
       },
       %{
+        name: "evaluate_cure",
+        description:
+          "Type-check (`mode: \"check\"`, default) or compile and execute (`mode: \"run\"`) a Cure code snippet in an isolated temporary `.cure` file using the `cure` compiler. Automatically enriches any `Eddd` compiler error with `cure explain`.",
+        parameters: %{
+          type: "object",
+          properties: %{
+            code: %{type: "string", description: "Cure source snippet to check or run."},
+            mode: %{
+              type: "string",
+              enum: ["check", "run"],
+              description: "Execution mode: `check` (default, fast type/proof check) or `run`."
+            }
+          },
+          required: ["code"]
+        },
+        execute: &evaluate_cure/1
+      },
+      %{
         name: "ask_question",
         description:
           "Ask the user one or more multiple-choice questions or request user feedback/clarification via interactive CLI UI modal. Use this whenever there is an ambiguity, design trade-off, unresolved tension, or implicit question to settle with the user instead of stating it in plain text.",
@@ -921,6 +939,27 @@ defmodule Yoke.Plugin.DefaultTools do
     {:ok, inspect(result, pretty: true)}
   rescue
     e -> {:error, "Evaluation exception: #{Exception.format(:error, e, __STACKTRACE__)}"}
+  end
+
+  def evaluate_cure(%{"code" => code} = args) when is_binary(code) do
+    mode = Map.get(args, "mode", "check")
+
+    tmp_path =
+      Path.join(
+        System.tmp_dir!(),
+        "yoke_eval_#{System.unique_integer([:positive])}.cure"
+      )
+
+    try do
+      with :ok <- File.write(tmp_path, code) do
+        case mode do
+          "run" -> Yoke.Cure.Compiler.run_cure(["run", tmp_path], cwd: Path.dirname(tmp_path))
+          _ -> Yoke.Cure.Compiler.check(tmp_path, cwd: Path.dirname(tmp_path))
+        end
+      end
+    after
+      File.rm(tmp_path)
+    end
   end
 
   def ask_question(args) do

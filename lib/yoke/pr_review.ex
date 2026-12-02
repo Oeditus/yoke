@@ -15,7 +15,7 @@ defmodule Yoke.PRReview do
 
   @doc "Builds a review request solely from pinned evidence and explicit review guidance."
   def review_prompt(context, peer_comments \\ [], opts \\ []) do
-    plugin_section = elixir_plugins_section(context, opts)
+    plugin_section = elixir_plugins_section(context, opts) <> cure_plugins_section(context, opts)
 
     """
     Review the committed diff below. Base: #{context.base} (#{context.base_sha}).
@@ -69,6 +69,29 @@ defmodule Yoke.PRReview do
     case Yoke.ElixirPlugins.format_for_prompt(report) do
       "" -> ""
       formatted -> "<elixir_plugins>\n#{formatted}\n</elixir_plugins>\n"
+    end
+  end
+
+  defp cure_plugins_section(context, opts) do
+    report =
+      case Keyword.get(opts, :cure_plugin_report) do
+        %{} = precomputed ->
+          precomputed
+
+        nil ->
+          {:ok, res} =
+            Yoke.CurePlugins.run_on_diff(context.cwd,
+              base_ref: context.merge_base,
+              changed_files: MapSet.to_list(context.changed_paths),
+              cure_plugins: Keyword.get(opts, :cure_plugins)
+            )
+
+          res
+      end
+
+    case Yoke.CurePlugins.format_for_prompt(report) do
+      "" -> ""
+      formatted -> "<cure_plugins>\n#{formatted}\n</cure_plugins>\n"
     end
   end
 

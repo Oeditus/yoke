@@ -11,7 +11,7 @@ defmodule Yoke.Audit.Profiles do
   @default_ignore_dirs ~w(deps _build node_modules .git .elixir_ls target build dist .yoke tmp .venv venv __pycache__)
 
   @default_lockfiles ~w(
-    mix.lock Cargo.lock package-lock.json pnpm-lock.yaml yarn.lock
+    mix.lock cure.lock Cargo.lock package-lock.json pnpm-lock.yaml yarn.lock
     bun.lock bun.lockb poetry.lock uv.lock Pipfile.lock go.sum Gemfile.lock
   )
 
@@ -35,6 +35,29 @@ defmodule Yoke.Audit.Profiles do
       ],
       lockfiles: ["mix.lock"],
       gate_detector: :mix_aliases
+    },
+    "cure" => %{
+      source_globs: ["lib/**/*.cure", "src/**/*.cure"],
+      test_globs: ["test/**/*_test.cure", "test/**/*.cure"],
+      test_mapping: :cure,
+      inline_test_regex: nil,
+      tools: [
+        %{key: :formatter, label: "Formatter (cure fmt)", files: ["cure.json"], builtin: true},
+        %{
+          key: :typechecker,
+          label: "Type & Proof Checker (cure check)",
+          files: ["cure.json"],
+          builtin: true
+        },
+        %{
+          key: :static_analysis,
+          label: "Zero-Trust Proof Audit (cure audit trust)",
+          files: ["cure.json"],
+          builtin: true
+        }
+      ],
+      lockfiles: ["cure.lock"],
+      gate_detector: :cure_gates
     },
     "rust" => %{
       source_globs: ["src/**/*.rs", "crates/*/src/**/*.rs", "examples/**/*.rs", "benches/**/*.rs"],
@@ -373,6 +396,16 @@ defmodule Yoke.Audit.Profiles do
     end
   end
 
+  def expected_test_path(relative_path, :cure) do
+    if String.ends_with?(relative_path, ".cure") and
+         not String.ends_with?(relative_path, "_test.cure") do
+      relative_path
+      |> String.replace_prefix("lib/", "test/")
+      |> String.replace_prefix("src/", "test/")
+      |> String.replace_suffix(".cure", "_test.cure")
+    end
+  end
+
   def expected_test_path(_relative_path, _mapping), do: nil
 
   # ---------------------------------------------------------------------
@@ -564,5 +597,12 @@ defmodule Yoke.Audit.Profiles do
 
   defp run_gate_detector(cwd, :task_runners) do
     Enum.filter(@task_runner_files, &File.exists?(Path.join(cwd, &1)))
+  end
+
+  defp run_gate_detector(cwd, :cure_gates) do
+    manifest_gate =
+      if File.regular?(Path.join(cwd, "cure.json")), do: ["cure.json"], else: []
+
+    manifest_gate ++ run_gate_detector(cwd, :task_runners)
   end
 end

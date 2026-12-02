@@ -84,6 +84,13 @@ defmodule Yoke.Audit do
         nil
       end
 
+    cure_plugins =
+      if "cure" in profile.languages do
+        collect_cure_plugins(root, health_facts.base_branch, opts)
+      else
+        nil
+      end
+
     %{
       cwd: root,
       scope: scope,
@@ -92,8 +99,30 @@ defmodule Yoke.Audit do
       health: health_facts,
       markers: markers(root, source_files, test_set),
       notes: notes(%{scope: scope, shape: shape_facts, health: health_facts}),
-      elixir_plugins: elixir_plugins
+      elixir_plugins: elixir_plugins,
+      cure_plugins: cure_plugins
     }
+  end
+
+  defp collect_cure_plugins(cwd, base_branch, opts) do
+    case Keyword.get(opts, :cure_plugin_report) do
+      %{} = precomputed ->
+        precomputed
+
+      nil ->
+        diff_base = resolve_audit_diff_base(cwd, base_branch)
+
+        {:ok, report} =
+          Yoke.CurePlugins.run_on_diff(
+            cwd,
+            Keyword.merge(
+              [base_ref: diff_base],
+              Keyword.take(opts, [:cure_plugins, :plugins, :runner])
+            )
+          )
+
+        report
+    end
   end
 
   defp collect_elixir_plugins(cwd, base_branch, opts) do
@@ -532,10 +561,20 @@ defmodule Yoke.Audit do
       end
 
     plugin_line =
-      case Yoke.ElixirPlugins.format_summary(Map.get(facts, :elixir_plugins)) do
-        "" -> ""
-        summary -> "\n\n**Elixir Language Plugins (diff)**\n- #{summary}"
-      end
+      [
+        case Yoke.ElixirPlugins.format_summary(Map.get(facts, :elixir_plugins)) do
+          "" -> nil
+          nil -> nil
+          summary -> "\n\n**Elixir Language Plugins (diff)**\n- #{summary}"
+        end,
+        case Yoke.CurePlugins.format_summary(Map.get(facts, :cure_plugins)) do
+          "" -> nil
+          nil -> nil
+          summary -> "\n\n**Cure Language Plugins & Proof Metrics**\n- #{summary}"
+        end
+      ]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join("")
 
     scope_section = format_scope(facts)
 
@@ -608,9 +647,14 @@ defmodule Yoke.Audit do
     focus = Keyword.get(opts, :focus, :all)
 
     plugin_section =
-      case Yoke.ElixirPlugins.format_for_prompt(Map.get(facts, :elixir_plugins)) do
-        "" -> ""
-        formatted -> "\n#{formatted}\n"
+      [
+        Yoke.ElixirPlugins.format_for_prompt(Map.get(facts, :elixir_plugins)),
+        Yoke.CurePlugins.format_for_prompt(Map.get(facts, :cure_plugins))
+      ]
+      |> Enum.reject(&(&1 == ""))
+      |> case do
+        [] -> ""
+        blocks -> "\n" <> Enum.join(blocks, "\n\n") <> "\n"
       end
 
     """

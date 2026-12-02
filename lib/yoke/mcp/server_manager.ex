@@ -39,6 +39,46 @@ defmodule Yoke.MCP.ServerManager do
     GenServer.call(@name, {:start_ragex, target_dir, opts}, :infinity)
   end
 
+  @doc """
+  Starts and registers the native `cure mcp` server as a first-class MCP server
+  for a Cure workspace. Returns `{:error, reason}` if the `cure` binary is not
+  available.
+  """
+  @spec start_cure_mcp(String.t() | keyword()) :: {:ok, term()} | {:error, term()}
+  def start_cure_mcp(opts \\ [])
+
+  def start_cure_mcp(target_dir) when is_binary(target_dir) do
+    start_cure_mcp(target_dir: target_dir)
+  end
+
+  def start_cure_mcp(opts) when is_list(opts) do
+    target_dir = opts[:target_dir] || opts[:cwd] || File.cwd!()
+    cure_bin = Keyword.get_lazy(opts, :cure_bin, &Yoke.Cure.Compiler.executable/0)
+
+    if is_binary(cure_bin) and cure_bin != "" do
+      add_server("cure", cure_bin, ["mcp"], cwd: target_dir)
+    else
+      {:error, "Cure executable (`cure`) not found in PATH or CURE_HOME."}
+    end
+  end
+
+  @doc """
+  Automatically starts `cure mcp` when `cwd` is a Cure project, `auto_mcp` is
+  enabled in `.yoke/config.json` (default `true`), and the `cure` binary exists.
+  Returns `:skipped` otherwise.
+  """
+  @spec maybe_auto_start_cure_mcp(String.t(), keyword()) ::
+          {:ok, term()} | {:error, term()} | :skipped
+  def maybe_auto_start_cure_mcp(cwd \\ ".", opts \\ []) do
+    cfg = Yoke.Cure.Config.resolve(cwd, opts)
+
+    if cfg.auto_mcp and Yoke.CurePlugins.cure_project?(cwd) and Yoke.Cure.Compiler.available?() do
+      start_cure_mcp(Keyword.put(opts, :target_dir, cwd))
+    else
+      :skipped
+    end
+  end
+
   @doc "Waits for background auto-start Ragex indexing to complete."
   def await_ragex(timeout \\ :infinity) do
     GenServer.call(@name, :await_ragex, timeout)
