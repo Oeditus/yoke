@@ -31,3 +31,34 @@ Cure's native AST is already bare MetaAST 3-tuples (`{type, meta, children}`). `
 ### Write-Time Syntax Guard (`Yoke.Plugin.DefaultTools`)
 - Both `write_file/1` and `replace_file/1` now validate `.cure` edits in-process via `Yoke.Cure.AST.validate_syntax/2` before writing to disk, catching syntax errors immediately with exact line/column feedback.
 
+## Phase 3: Proof & Pipe `|>` MetaAST Checks + Deterministic Auto-Fixer
+
+### Configuration (`Yoke.Cure.Config`)
+Configure Cure rules in `.yoke/config.json` under `"cure"`:
+
+```json
+{
+  "cure": {
+    "enforce_pipes": true,
+    "pipe_min_depth": 2,
+    "enforce_proofs": "warn",
+    "forbid_assumptions": true,
+    "auto_check_on_write": false,
+    "auto_explain_errors": true,
+    "auto_mcp": true
+  }
+}
+```
+
+### Proof Enforcement (`Yoke.Cure.Checks.Proofs`)
+- `cure.proof.unproved_assumption` (`high`): flags proof-escape hatches (`assume`, `sorry`, `admit`, `trust_me`, `axiom`) in non-test code.
+- `cure.proof.unguarded_partial_op` (`medium`/`high`): flags division/modulo and partial list calls (`head`, `tail`, `at`, `nth`, `get!`) on bare unrefined parameters when no refinement type or `proof` witness is present.
+- `cure.proof.missing_companion_proof` (`low`/`medium`): advises adding a companion `proof <Module>Props` container when a module defines public functions with zero proof witnesses.
+
+### Pipe `|>` Enforcement & Auto-Fixer (`Yoke.Cure.Checks.Pipes`)
+- `cure.pipe.nested_calls` (`medium`): flags non-pipe nested function calls of depth `>= pipe_min_depth` (skipping uppercase constructors like `Ok(Some(x))`).
+- `cure.pipe.nested_pipe_head` (`low`): flags pipelines starting with a nested call (`f(x) |> g()`).
+- `cure.pipe.single_use_bindings` (`low`): flags sequential single-use intermediate bindings that collapse into a `|>` chain.
+- **Deterministic Auto-Fixer (`Pipes.rewrite_pipes/2`)**: uses Cure's `Cure.MetaAST.SourceInfo` byte spans to surgically rewrite nested call chains into `|>` pipelines while preserving surrounding comments and formatting.
+
+
