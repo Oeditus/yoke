@@ -61,4 +61,20 @@ Configure Cure rules in `.yoke/config.json` under `"cure"`:
 - `cure.pipe.single_use_bindings` (`low`): flags sequential single-use intermediate bindings that collapse into a `|>` chain.
 - **Deterministic Auto-Fixer (`Pipes.rewrite_pipes/2`)**: uses Cure's `Cure.MetaAST.SourceInfo` byte spans to surgically rewrite nested call chains into `|>` pipelines while preserving surrounding comments and formatting.
 
+## Phase 4: Tiered Cure Compiler, Linter, `cure explain` Enrichment & CI Lint
+
+### Tiered Compiler Wrapper (`Yoke.Cure.Compiler`)
+- Wraps `cure check`, `cure compile`, `cure fmt --check`, `cure test --doctests`, `cure verify --strict`, `cure audit trust <Module>`, `cure fix`, and `cure explain <Eddd>`.
+- **Automatic `cure explain <Eddd>` enrichment**: whenever a Cure compiler invocation fails with error codes (`E001`–`E999`), Yoke automatically appends the corresponding `cure explain` rationale (up to 3 unique codes) so the agent fixes dependent-type/proof errors on the first pass.
+
+### Interactive Linter (`Yoke.Linter` & `Yoke.Linter.Parser`)
+- Adds `cure` (composite), `cure_ast` (in-process bare MetaAST), `cure_check`, `cure_fmt`, `cure_trust`, `cure_verify`, and `cure_fix`.
+- `/linter all` automatically selects the Cure toolset (`cure_ast`, `cure_check`, `cure_fmt`, `cure_trust`) in Cure projects.
+- `Yoke.Linter.Parser` parses `.cure` diagnostics from both MetaAST checks and `cure` compiler output.
+
+### Headless CI Linting (`Yoke.CI.Lint` & `Yoke.CI.Lint.Parser`)
+- `yoke lint` automatically selects `["cure_ast", "cure_fmt", "cure_check", "cure_trust", "cure_verify"]` in Cure workspaces (`cure.json` / `*.cure` without `mix.exs`).
+- Normalizes Cure diagnostics into the shared CI finding schema for GitHub annotations, step summaries, and artifacts.
+
+
 

@@ -85,6 +85,51 @@ defmodule Yoke.Linter do
         docs: "https://pkg.go.dev/cmd/vet"
       },
       %{
+        name: "cure",
+        aliases: ["cure_all"],
+        description:
+          "Full Cure check suite (bare-MetaAST proof/pipe checks, `cure check`, `cure fmt --check`, `cure audit trust`)",
+        docs: "https://cure-lang.org"
+      },
+      %{
+        name: "cure_ast",
+        aliases: ["cure-ast"],
+        description:
+          "In-process bare-MetaAST Cure checks (proof enforcement, unproved assumptions, pipe `|>` enforcement)",
+        docs: "https://cure-lang.org"
+      },
+      %{
+        name: "cure_check",
+        aliases: ["cure-check"],
+        description:
+          "Cure type & proof checker (`cure check`) with automatic `cure explain <Eddd>` enrichment",
+        docs: "https://cure-lang.org"
+      },
+      %{
+        name: "cure_fmt",
+        aliases: ["cure-fmt"],
+        description: "Cure algebraic formatter check (`cure fmt --check`)",
+        docs: "https://cure-lang.org"
+      },
+      %{
+        name: "cure_trust",
+        aliases: ["cure-trust"],
+        description: "Cure zero-trust proof audit (`cure audit trust <Module>`)",
+        docs: "https://cure-lang.org"
+      },
+      %{
+        name: "cure_verify",
+        aliases: ["cure-verify"],
+        description: "Cure strict artifact verification (`cure verify --strict`)",
+        docs: "https://cure-lang.org"
+      },
+      %{
+        name: "cure_fix",
+        aliases: ["cure-fix"],
+        description: "Cure safe fixes preview (`cure fix --dry-run`)",
+        docs: "https://cure-lang.org"
+      },
+      %{
         name: "all",
         aliases: [],
         description: "Run all supported linter tools in sequence",
@@ -162,6 +207,13 @@ defmodule Yoke.Linter do
       t when t in ["cargo", "cargo_check", "rust"] -> "cargo"
       t when t in ["clippy", "cargo_clippy"] -> "clippy"
       t when t in ["go", "go_vet", "golang"] -> "go"
+      t when t in ["cure", "cure_all"] -> "cure"
+      t when t in ["cure_ast", "cure-ast"] -> "cure_ast"
+      t when t in ["cure_check", "cure-check"] -> "cure_check"
+      t when t in ["cure_fmt", "cure-fmt"] -> "cure_fmt"
+      t when t in ["cure_trust", "cure-trust"] -> "cure_trust"
+      t when t in ["cure_verify", "cure-verify"] -> "cure_verify"
+      t when t in ["cure_fix", "cure-fix"] -> "cure_fix"
       "all" -> :all
       "help" -> :unknown
       "list" -> :unknown
@@ -184,6 +236,11 @@ defmodule Yoke.Linter do
         not File.exists?(Path.join(cwd, "mix.exs")) and
             File.exists?(Path.join(cwd, "go.mod")) ->
           ["go"]
+
+        not File.exists?(Path.join(cwd, "mix.exs")) and
+            (File.exists?(Path.join(cwd, "cure.json")) or
+               Yoke.Cure.Compiler.discover_cure_files(cwd) != []) ->
+          ["cure_ast", "cure_check", "cure_fmt", "cure_trust"]
 
         true ->
           ["oeditus_credo", "propwise", "credo"]
@@ -230,6 +287,45 @@ defmodule Yoke.Linter do
 
   defp run_single_tool("prisma", rest, cwd) do
     exec_prisma(rest, cwd)
+  end
+
+  defp run_single_tool("cure", rest, cwd) do
+    results =
+      Enum.map(["cure_ast", "cure_check", "cure_fmt", "cure_trust"], fn t ->
+        case run_single_tool(t, rest, cwd) do
+          {:ok, out} -> "=== Linter: #{t} ===\n#{out}\n"
+          {:error, err} -> "=== Linter: #{t} (ERROR) ===\n#{err}\n"
+        end
+      end)
+
+    {:ok, Enum.join(results, "\n" <> String.duplicate("-", 60) <> "\n\n")}
+  end
+
+  defp run_single_tool("cure_ast", rest, cwd) do
+    exec_cure_ast(rest, cwd)
+  end
+
+  defp run_single_tool("cure_check", rest, cwd) do
+    target = Enum.at(filter_target_args(rest), 0) || "."
+    Yoke.Cure.Compiler.check(target, cwd: cwd)
+  end
+
+  defp run_single_tool("cure_fmt", rest, cwd) do
+    target = Enum.at(filter_target_args(rest), 0) || "."
+    Yoke.Cure.Compiler.fmt_check(target, cwd: cwd)
+  end
+
+  defp run_single_tool("cure_trust", rest, cwd) do
+    exec_cure_trust(rest, cwd)
+  end
+
+  defp run_single_tool("cure_verify", rest, cwd) do
+    target = Enum.at(filter_target_args(rest), 0)
+    Yoke.Cure.Compiler.verify(target, cwd: cwd)
+  end
+
+  defp run_single_tool("cure_fix", _rest, cwd) do
+    Yoke.Cure.Compiler.fix(cwd: cwd, dry_run: true)
   end
 
   defp run_single_tool(tool, rest, cwd) do
@@ -660,6 +756,76 @@ defmodule Yoke.Linter do
     Enum.join([header | lines], "\n")
   end
 
+  defp exec_cure_ast(rest, cwd) do
+    files =
+      case filter_target_args(rest) do
+        [] ->
+          Yoke.Cure.Compiler.discover_cure_files(cwd)
+          |> Enum.map(&Path.join(cwd, &1))
+
+        explicit ->
+          Enum.map(explicit, &Path.expand(&1, cwd))
+      end
+
+    if files == [] do
+      {:ok, "No .cure files found."}
+    else
+      {findings, errors} = Yoke.Cure.Checks.check_files(files, cwd: cwd)
+
+      rel_findings =
+        Enum.map(findings, fn f ->
+          if is_binary(f.file), do: %{f | file: Path.relative_to(f.file, cwd)}, else: f
+        end)
+
+      error_lines =
+        Enum.map(errors, fn {path, reason} ->
+          "#{Path.relative_to(path, cwd)}:1 [ERROR] cure.parse: #{inspect(reason)}"
+        end)
+
+      output =
+        [Yoke.Cure.Checks.format_findings(rel_findings) | error_lines]
+        |> Enum.reject(&(&1 == ""))
+        |> Enum.join("\n")
+
+      {:ok, output}
+    end
+  end
+
+  defp exec_cure_trust(rest, cwd) do
+    modules =
+      case filter_target_args(rest) do
+        [] -> Yoke.Cure.Compiler.discover_modules(cwd)
+        explicit -> explicit
+      end
+
+    if modules == [] do
+      {:ok, "No Cure modules discovered for trust audit."}
+    else
+      results =
+        Enum.map(modules, fn mod ->
+          case Yoke.Cure.Compiler.audit_trust(mod, cwd: cwd) do
+            {:ok, out} -> {mod, :ok, out}
+            {:error, err} -> {mod, :error, err}
+          end
+        end)
+
+      body =
+        Enum.map_join(results, "\n", fn
+          {mod, :ok, out} ->
+            "[#{mod}] #{if out == "", do: "clean (0 unproved assumptions)", else: out}"
+
+          {mod, :error, err} ->
+            "[#{mod}] ERROR: #{err}"
+        end)
+
+      if Enum.any?(results, fn {_, status, _} -> status == :error end) do
+        {:error, body}
+      else
+        {:ok, body}
+      end
+    end
+  end
+
   def help_text do
     """
     Usage: /linter [fix] <tool> [project | diff [ref] | cr [base] [head] | <args>]
@@ -674,6 +840,7 @@ defmodule Yoke.Linter do
       • javac / mvn / checkstyle - Java compilation and style checks
       • cargo / clippy - Rust type-checking (`cargo check`) and linting (`cargo clippy`)
       • go (aliases: go_vet, golang) - Go static analysis (`go vet ./...`)
+      • cure / cure_ast / cure_check / cure_fmt / cure_trust / cure_verify / cure_fix - Cure MetaAST proof/pipe checks & compiler verification
       • all - Run all tools sequentially
 
     Examples:

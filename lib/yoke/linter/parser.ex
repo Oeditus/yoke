@@ -70,10 +70,30 @@ defmodule Yoke.Linter.Parser do
           }
         ]
 
-      # Dialyzer / generic style: lib/foo.ex:12:34: Message...
+      # Cure MetaAST or compiler diagnostic: lib/foo.cure:12:4 [HIGH] cure.pipe.nested_calls: Message
+      # or lib/foo.cure:12:4 [E042] Message
       match =
           Regex.named_captures(
-            ~r/^(?<file>[a-zA-Z0-9_\/\.\-]+\.exs?):(?<line>\d+)(?::(?<col>\d+))?:\s*(?<msg>.+)$/,
+            ~r/^(?<file>[a-zA-Z0-9_\/\.\-]+\.cure):(?<line>\d+)(?::(?<col>\d+))?\s+\[(?<prio>[A-Za-z0-9]+)\]\s*(?:(?<check>[a-zA-Z0-9_\.]+):\s*)?(?<msg>.+)$/,
+            trimmed
+          ) ->
+        [
+          %Finding{
+            file: match["file"],
+            line: String.to_integer(match["line"]),
+            column: parse_int(match["col"]),
+            check: if(match["check"] != "", do: match["check"], else: match["prio"]),
+            priority: match["prio"],
+            message: String.trim(match["msg"]),
+            tool: tool,
+            raw: trimmed
+          }
+        ]
+
+      # Dialyzer / generic style: lib/foo.ex:12:34: Message... or lib/foo.cure:12:34: Message...
+      match =
+          Regex.named_captures(
+            ~r/^(?<file>[a-zA-Z0-9_\/\.\-]+\.(?:exs?|cure)):(?<line>\d+)(?::(?<col>\d+))?:\s*(?<msg>.+)$/,
             trimmed
           ) ->
         [
@@ -116,7 +136,8 @@ defmodule Yoke.Linter.Parser do
 
   defp valid_finding?(%Finding{file: file, line: line})
        when is_binary(file) and is_integer(line) do
-    String.ends_with?(file, ".ex") or String.ends_with?(file, ".exs")
+    String.ends_with?(file, ".ex") or String.ends_with?(file, ".exs") or
+      String.ends_with?(file, ".cure")
   end
 
   defp valid_finding?(_), do: false

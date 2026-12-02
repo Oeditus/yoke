@@ -1,0 +1,176 @@
+defmodule Yoke.Cure.CompilerAndLintTest do
+  use ExUnit.Case, async: true
+
+  alias Yoke.CI.Lint, as: CILint
+  alias Yoke.CI.Lint.Parser, as: CILintParser
+  alias Yoke.Cure.AST
+  alias Yoke.Cure.Compiler
+  alias Yoke.Linter
+  alias Yoke.Linter.Parser, as: LinterParser
+
+  setup do
+    tmp =
+      Path.join(
+        System.tmp_dir!(),
+        "yoke_cure_p4_#{System.unique_integer([:positive])}"
+      )
+
+    File.mkdir_p!(tmp)
+    on_exit(fn -> File.rm_rf!(tmp) end)
+    {:ok, tmp: tmp}
+  end
+
+  describe "Yoke.Cure.Compiler" do
+    test "extract_error_codes/1 finds unique Cure error codes" do
+      output = """
+      lib/math.cure:12:4 [E042] Refinement predicate could not be discharged
+      lib/math.cure:18:2 [E105] Non-exhaustive match
+      lib/math.cure:22:4 [E042] Duplicate code should be deduplicated
+      """
+
+      assert Compiler.extract_error_codes(output) == ["E042", "E105"]
+    end
+
+    test "check/2 automatically enriches compiler errors with `cure explain <Eddd>`" do
+      runner = fn _bin, args, _cwd ->
+        case args do
+          ["check", "lib/bad.cure"] ->
+            {"lib/bad.cure:5:1 [E042] Type mismatch in proof obligation", 1}
+
+          ["explain", "E042"] ->
+            {"E042: SMT solver could not discharge refinement predicate.", 0}
+        end
+      end
+
+      assert {:error, msg} = Compiler.check("lib/bad.cure", runner: runner)
+      assert msg =~ "Type mismatch in proof obligation"
+      assert msg =~ "=== Cure Error Explanations ==="
+      assert msg =~ "SMT solver could not discharge refinement predicate"
+    end
+
+    test "check/2 skips explanation enrichment when auto_explain_errors: false" do
+      runner = fn _bin, ["check", _], _cwd ->
+        {"lib/bad.cure:5:1 [E042] Type mismatch", 1}
+      end
+
+      assert {:error, msg} =
+               Compiler.check("lib/bad.cure", runner: runner, auto_explain_errors: false)
+
+      refute msg =~ "=== Cure Error Explanations ==="
+    end
+
+    test "discover_cure_files/1 and discover_modules/1 skip _build and test files", %{tmp: tmp} do
+      File.mkdir_p!(Path.join(tmp, "lib"))
+      File.mkdir_p!(Path.join(tmp, "test"))
+      File.mkdir_p!(Path.join(tmp, "_build/cure"))
+
+      File.write!(Path.join(tmp, "lib/calc.cure"), "mod Calc\n  fn id(x: Int) -> Int = x\n")
+      File.write!(Path.join(tmp, "test/calc_test.cure"), "mod CalcTest\n  fn t() -> Int = 1\n")
+      File.write!(Path.join(tmp, "_build/cure/gen.cure"), "mod Ignored\n")
+
+      files = Compiler.discover_cure_files(tmp)
+      assert "lib/calc.cure" in files
+      assert "test/calc_test.cure" in files
+      refute "_build/cure/gen.cure" in files
+
+      assert Compiler.discover_modules(tmp) == ["Calc"]
+    end
+  end
+
+  describe "Yoke.Linter & Yoke.Linter.Parser Cure support" do
+    test "list_tools/0 advertises Cure tools" do
+      names = Enum.map(Linter.list_tools(), & &1.name)
+      assert "cure" in names
+      assert "cure_ast" in names
+      assert "cure_check" in names
+      assert "cure_fmt" in names
+      assert "cure_trust" in names
+      assert "cure_verify" in names
+      assert "cure_fix" in names
+    end
+
+    test "run(\"cure_ast\") analyzes Cure files in-process", %{tmp: tmp} do
+      if AST.available?() do
+        File.mkdir_p!(Path.join(tmp, "lib"))
+
+        File.write!(
+          Path.join(tmp, "lib/sample.cure"),
+          """
+          mod Sample
+            fn double(x: Int) -> Int = x + x
+            fn quad(x: Int) -> Int = double(double(x))
+          """
+        )
+
+        assert {:ok, output} = Linter.run("cure_ast", tmp)
+        assert output =~ "cure.pipe.nested_calls"
+        assert output =~ "cure.proof.missing_companion_proof"
+      end
+    end
+
+    test "Linter.Parser parses Cure MetaAST and compiler diagnostic lines" do
+      raw = """
+      lib/sample.cure:3:28 [MEDIUM] cure.pipe.nested_calls: Nested function call chain
+      lib/sample.cure:8:4 [E042] Refinement predicate failed
+      lib/sample.cure:12: Unbound variable `y`
+      """
+
+      findings = LinterParser.parse(raw, "cure")
+      assert length(findings) == 3
+      assert Enum.map(findings, & &1.line) == [3, 8, 12]
+      assert Enum.at(findings, 0).check == "cure.pipe.nested_calls"
+      assert Enum.at(findings, 1).check == "E042"
+    end
+  end
+
+  describe "Yoke.CI.Lint & Parser Cure support" do
+    test "default_tools_for/1 selects Cure CI tools for Cure projects", %{tmp: tmp} do
+      File.write!(Path.join(tmp, "cure.json"), ~s({"name": "demo"}))
+      assert CILint.default_tools_for(tmp) == CILint.cure_tools()
+    end
+
+    test "CI.Lint.run/1 executes cure_ast in-process and reports unified findings", %{tmp: tmp} do
+      if AST.available?() do
+        File.mkdir_p!(Path.join(tmp, "lib"))
+
+        File.write!(
+          Path.join(tmp, "lib/pipe_me.cure"),
+          """
+          mod PipeMe
+            fn inc(x: Int) -> Int = x + 1
+            fn bad(x: Int) -> Int = inc(inc(x))
+          """
+        )
+
+        assert {:ok, report} = CILint.run(cwd: tmp, tools: ["cure_ast"], fail_on: "medium")
+        assert report.findings != []
+        assert Enum.any?(report.findings, &(&1.title == "cure.pipe.nested_calls"))
+      end
+    end
+
+    test "CI.Lint.Parser parses cure_ast, cure_check, cure_fmt, and cure_trust outputs" do
+      ast_findings =
+        CILintParser.parse(
+          "cure_ast",
+          "lib/a.cure:4:10 [MEDIUM] cure.pipe.nested_calls: Use |>"
+        )
+
+      assert [%{file: "lib/a.cure", line: 4, title: "cure.pipe.nested_calls", severity: "medium"}] =
+               ast_findings
+
+      check_findings =
+        CILintParser.parse("cure_check", "lib/a.cure:9:2 [E042] Proof failed")
+
+      assert [%{file: "lib/a.cure", line: 9, title: "cure_check [E042]", severity: "high"}] =
+               check_findings
+
+      fmt_findings = CILintParser.parse("cure_fmt", "lib/a.cure\n")
+      assert [%{file: "lib/a.cure", title: "cure_fmt", severity: "low"}] = fmt_findings
+
+      trust_findings =
+        CILintParser.parse("cure_trust", "[Ledger] UNTRUSTED: assume/0 reachable")
+
+      assert [%{title: "cure_trust", severity: "high"}] = trust_findings
+    end
+  end
+end

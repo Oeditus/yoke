@@ -37,12 +37,26 @@ defmodule Yoke.CI.Lint do
 
   alias Yoke.CI.Findings
   alias Yoke.CI.Lint.Parser
+  alias Yoke.Cure.Checks, as: CureChecks
+  alias Yoke.Cure.Checks.Finding, as: CureFinding
+  alias Yoke.Cure.Compiler, as: CureCompiler
 
   @tools ~w(format credo oeditus_credo dialyzer deps.audit)
+  @cure_tools ~w(cure_ast cure_fmt cure_check cure_trust cure_verify)
 
-  @doc "Returns the supported tool names, in run order."
+  @doc "Returns the supported Elixir CI tool names, in run order."
   @spec tools() :: [String.t()]
   def tools, do: @tools
+
+  @doc "Returns the supported Cure CI tool names, in run order."
+  @spec cure_tools() :: [String.t()]
+  def cure_tools, do: @cure_tools
+
+  @doc "Returns the default tool list for `cwd` (Cure tools for Cure projects, Elixir tools otherwise)."
+  @spec default_tools_for(String.t()) :: [String.t()]
+  def default_tools_for(cwd) do
+    if cure_project?(cwd), do: @cure_tools, else: @tools
+  end
 
   @doc """
   Runs the selected tools and returns a report.
@@ -61,7 +75,7 @@ defmodule Yoke.CI.Lint do
   @spec run(keyword()) :: {:ok, map()}
   def run(opts \\ []) do
     cwd = Keyword.get(opts, :cwd) || File.cwd!()
-    selected = Keyword.get(opts, :tools) || @tools
+    selected = Keyword.get(opts, :tools) || default_tools_for(cwd)
     timeout = normalize_timeout(Keyword.get(opts, :timeout))
 
     outcomes = Enum.map(selected, &run_tool(&1, cwd, timeout))
@@ -108,6 +122,67 @@ defmodule Yoke.CI.Lint do
   # Tool invocation
   # ---------------------------------------------------------------------
 
+  defp invoke("cure_ast", cwd, _timeout) do
+    files =
+      CureCompiler.discover_cure_files(cwd)
+      |> Enum.map(&Path.join(cwd, &1))
+
+    {findings, errors} = CureChecks.check_files(files, cwd: cwd)
+
+    lines =
+      Enum.map(findings, fn f ->
+        rel = if is_binary(f.file), do: %{f | file: Path.relative_to(f.file, cwd)}, else: f
+        CureFinding.format_line(rel)
+      end) ++
+        Enum.map(errors, fn {path, reason} ->
+          "#{Path.relative_to(path, cwd)}:1 [HIGH] cure.parse: #{inspect(reason)}"
+        end)
+
+    {:ok, Enum.join(lines, "\n")}
+  rescue
+    e -> {:error, "`cure_ast` crashed: #{Exception.message(e)}"}
+  end
+
+  defp invoke("cure_trust", cwd, timeout) do
+    modules = CureCompiler.discover_modules(cwd)
+
+    if modules == [] do
+      {:ok, ""}
+    else
+      cure_bin = CureCompiler.executable() || "cure"
+
+      task =
+        Task.async(fn ->
+          Enum.map(modules, fn mod ->
+            {out, code} =
+              System.cmd(cure_bin, ["audit", "trust", mod], cd: cwd, stderr_to_stdout: true)
+
+            {mod, code, out}
+          end)
+        end)
+
+      case Task.yield(task, timeout) || Task.shutdown(task, :brutal_kill) do
+        {:ok, results} ->
+          lines =
+            Enum.flat_map(results, fn
+              {_mod, 0, ""} -> []
+              {mod, 0, out} -> ["[#{mod}] #{String.trim(out)}"]
+              {mod, _code, out} -> ["[#{mod}] UNTRUSTED: #{String.trim(out)}"]
+            end)
+
+          {:ok, Enum.join(lines, "\n")}
+
+        nil ->
+          {:error, "`cure_trust` timed out after #{timeout}ms."}
+
+        {:exit, reason} ->
+          {:error, "`cure_trust` crashed: #{inspect(reason)}"}
+      end
+    end
+  rescue
+    e -> {:error, "`cure_trust` could not be executed: #{Exception.message(e)}"}
+  end
+
   defp invoke(tool, cwd, timeout) do
     {cmd, args} = command_for(tool)
 
@@ -150,7 +225,22 @@ defmodule Yoke.CI.Lint do
   defp command_for("oeditus_credo"), do: {"mix", ["oeditus_credo", "--format=json"]}
   defp command_for("dialyzer"), do: {"mix", ["dialyzer", "--format", "short"]}
   defp command_for("deps.audit"), do: {"mix", ["deps.audit"]}
+
+  defp command_for("cure_fmt"),
+    do: {Yoke.Cure.Compiler.executable() || "cure", ["fmt", "--check", "."]}
+
+  defp command_for("cure_check"), do: {Yoke.Cure.Compiler.executable() || "cure", ["check", "."]}
+
+  defp command_for("cure_verify"),
+    do: {Yoke.Cure.Compiler.executable() || "cure", ["verify", "--strict"]}
+
   defp command_for(other), do: {"mix", [other]}
+
+  defp cure_project?(cwd) do
+    not File.regular?(Path.join(cwd, "mix.exs")) and
+      (File.regular?(Path.join(cwd, "cure.json")) or
+         Yoke.Cure.Compiler.discover_cure_files(cwd) != [])
+  end
 
   # `Task.yield/2` has no clause for a `nil` timeout, so a missing or
   # unparseable `--timeout` must be normalised to the default rather than

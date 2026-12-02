@@ -34,6 +34,11 @@ defmodule Yoke.CI.Lint.Parser do
   def parse("format", output), do: parse_format(output)
   def parse("deps.audit", output), do: parse_deps_audit(output)
   def parse("propwise", output), do: parse_propwise(output)
+  def parse("cure_ast", output), do: parse_cure_ast(output)
+  def parse("cure_check", output), do: parse_cure_diagnostic(output, "cure_check")
+  def parse("cure_fmt", output), do: parse_cure_fmt(output)
+  def parse("cure_trust", output), do: parse_cure_trust(output)
+  def parse("cure_verify", output), do: parse_cure_diagnostic(output, "cure_verify")
   def parse(_tool, _output), do: []
 
   # ---------------------------------------------------------------------
@@ -223,6 +228,113 @@ defmodule Yoke.CI.Lint.Parser do
         }
       ]
     end
+  end
+
+  # ---------------------------------------------------------------------
+  # Cure tools (cure_ast, cure_check, cure_fmt, cure_trust, cure_verify)
+  # ---------------------------------------------------------------------
+
+  @cure_ast_line ~r/^(.+?\.cure):(\d+)(?::\d+)?\s+\[(HIGH|MEDIUM|LOW)\]\s+([a-zA-Z0-9_\.]+):\s*(.+)$/
+  @cure_diag_line ~r/^(.+?\.cure):(\d+)(?::\d+)?:?\s*(?:\[(E\d{3,4})\]\s*)?(.+)$/
+
+  defp parse_cure_ast(output) do
+    output
+    |> String.split("\n")
+    |> Enum.flat_map(&cure_ast_finding/1)
+    |> Enum.with_index(1)
+    |> Enum.map(fn {finding, idx} -> %{finding | id: idx} end)
+  end
+
+  defp cure_ast_finding(line) do
+    case Regex.run(@cure_ast_line, String.trim(line)) do
+      [_, file, line_no, sev, rule, message] ->
+        [
+          %{
+            id: 0,
+            file: file,
+            line: String.to_integer(line_no),
+            title: rule,
+            description: String.trim(message),
+            severity: String.downcase(sev),
+            kind: "issue",
+            fix_suggestion: ""
+          }
+        ]
+
+      _ ->
+        []
+    end
+  end
+
+  defp parse_cure_diagnostic(output, tool) do
+    output
+    |> String.split("\n")
+    |> Enum.flat_map(&cure_diag_finding(&1, tool))
+    |> Enum.with_index(1)
+    |> Enum.map(fn {finding, idx} -> %{finding | id: idx} end)
+  end
+
+  defp cure_diag_finding(line, tool) do
+    case Regex.run(@cure_diag_line, String.trim(line)) do
+      [_, file, line_no, code, message] ->
+        title = if code != "", do: "#{tool} [#{code}]", else: tool
+
+        [
+          %{
+            id: 0,
+            file: file,
+            line: String.to_integer(line_no),
+            title: title,
+            description: String.trim(message),
+            severity: "high",
+            kind: "issue",
+            fix_suggestion: ""
+          }
+        ]
+
+      _ ->
+        []
+    end
+  end
+
+  defp parse_cure_fmt(output) do
+    output
+    |> String.split("\n")
+    |> Enum.map(&String.trim/1)
+    |> Enum.filter(&String.ends_with?(&1, ".cure"))
+    |> Enum.with_index(1)
+    |> Enum.map(fn {path, idx} ->
+      %{
+        id: idx,
+        file: path,
+        line: nil,
+        title: "cure_fmt",
+        description: "`#{path}` is not formatted; run `cure fmt`.",
+        severity: "low",
+        kind: "issue",
+        fix_suggestion: ""
+      }
+    end)
+  end
+
+  defp parse_cure_trust(output) do
+    output
+    |> String.split("\n")
+    |> Enum.map(&String.trim/1)
+    |> Enum.filter(&String.contains?(&1, "UNTRUSTED:"))
+    |> Enum.with_index(1)
+    |> Enum.map(fn {line, idx} ->
+      %{
+        id: idx,
+        file: nil,
+        line: nil,
+        title: "cure_trust",
+        description: line,
+        severity: "high",
+        kind: "issue",
+        fix_suggestion: "Replace unproved assumptions with verified `proof` derivations."
+      }
+    end)
   end
 
   # ---------------------------------------------------------------------
