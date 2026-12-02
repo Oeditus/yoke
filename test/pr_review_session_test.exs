@@ -465,4 +465,171 @@ defmodule Yoke.PRReview.SessionTest do
       assert output =~ "No committed changes"
     end
   end
+
+  test "recovers from reasoning-only empty content turn instead of failing immediately", %{
+    repo: repo
+  } do
+    finding_json =
+      Yoke.Json.encode!([
+        %{
+          "id" => 1,
+          "file" => "sample.ex",
+          "line" => 1,
+          "title" => "Potential regression",
+          "description" => "`sample.ex` changed unexpectedly.",
+          "kind" => "issue",
+          "severity" => "high",
+          "fix_suggestion" => "Restore `old_value`."
+        }
+      ])
+
+    pid =
+      session(repo, [
+        Fixture.reasoning_choice(
+          "Potential real bug: plan/3 with lock? = true runs dirty_rows_query()",
+          ""
+        ),
+        Fixture.choice("Review summary.\n<findings>#{finding_json}</findings>")
+      ])
+
+    assert {:ok, %{findings: [%{file: "sample.ex", line: 1, title: "Potential regression"}]}} =
+             Session.generate_code_review(pid, "main", "feature")
+
+    assert_receive {:review_request, _first}, 5_000
+    assert_receive {:review_request, second}, 5_000
+    assert List.last(second["messages"])["content"] =~ "empty final content"
+  end
+
+  test "accumulates findings via record_finding, supports withdraw_finding, and preserves them on clean summary",
+       %{repo: repo} do
+    pid =
+      session(repo, [
+        Fixture.tool_choice(
+          "record_finding",
+          %{
+            "file" => "sample.ex",
+            "line" => 1,
+            "title" => "First issue",
+            "description" => "Real bug.",
+            "kind" => "issue",
+            "severity" => "high",
+            "fix_suggestion" => "Fix it."
+          },
+          "tool-1"
+        ),
+        Fixture.tool_choice(
+          "record_finding",
+          %{
+            "file" => "sample.ex",
+            "line" => 1,
+            "title" => "False alarm",
+            "description" => "Will withdraw.",
+            "kind" => "issue",
+            "severity" => "low",
+            "fix_suggestion" => "Drop."
+          },
+          "tool-2"
+        ),
+        Fixture.tool_choice("withdraw_finding", %{"id" => 2}, "tool-3"),
+        Fixture.choice("Completed review with one verified issue.")
+      ])
+
+    assert {:ok,
+            %{
+              content: "Completed review with one verified issue.",
+              findings: [%{id: 1, file: "sample.ex", line: 1, title: "First issue"}]
+            }} = Session.generate_code_review(pid, "main", "feature")
+  end
+
+  test "record_finding findings survive an accidental empty <findings>[]</findings> in the final message",
+       %{repo: repo} do
+    pid =
+      session(repo, [
+        Fixture.tool_choice(
+          "record_finding",
+          %{
+            "file" => "sample.ex",
+            "line" => 1,
+            "title" => "Recorded issue",
+            "description" => "Still valid.",
+            "kind" => "issue",
+            "severity" => "medium",
+            "fix_suggestion" => "Fix it."
+          },
+          "tool-1"
+        ),
+        Fixture.choice("Summary.\n<findings>[]</findings>")
+      ])
+
+    assert {:ok, %{findings: [%{file: "sample.ex", line: 1, title: "Recorded issue"}]}} =
+             Session.generate_code_review(pid, "main", "feature")
+  end
+
+  test "recovers from an off-diff line anchor by nudging with valid diff lines", %{repo: repo} do
+    bad_json =
+      Yoke.Json.encode!([
+        %{
+          "file" => "sample.ex",
+          "line" => 99,
+          "title" => "Off-diff anchor",
+          "description" => "Wrong line.",
+          "kind" => "issue",
+          "severity" => "medium",
+          "fix_suggestion" => "Fix."
+        }
+      ])
+
+    good_json =
+      Yoke.Json.encode!([
+        %{
+          "file" => "sample.ex",
+          "line" => 1,
+          "title" => "Anchored issue",
+          "description" => "Right line.",
+          "kind" => "issue",
+          "severity" => "medium",
+          "fix_suggestion" => "Fix."
+        }
+      ])
+
+    pid =
+      session(repo, [
+        Fixture.choice("<findings>#{bad_json}</findings>"),
+        Fixture.choice("<findings>#{good_json}</findings>")
+      ])
+
+    assert {:ok, %{findings: [%{file: "sample.ex", line: 1, title: "Anchored issue"}]}} =
+             Session.generate_code_review(pid, "main", "feature")
+
+    assert_receive {:review_request, _first}, 5_000
+    assert_receive {:review_request, second}, 5_000
+    assert List.last(second["messages"])["content"] =~ "Nearest valid RIGHT-side diff lines: 1"
+  end
+
+  test "interactive /review --no-endorsements skips endorsements before triage", %{repo: repo} do
+    endorsement_json =
+      Yoke.Json.encode!([
+        %{
+          "id" => 1,
+          "file" => "sample.ex",
+          "line" => 1,
+          "title" => "Clean rename",
+          "description" => "Nice clarity.",
+          "kind" => "endorsement",
+          "severity" => "info",
+          "fix_suggestion" => ""
+        }
+      ])
+
+    pid = session(repo, [Fixture.choice("Looks good.\n<findings>#{endorsement_json}</findings>")])
+
+    output =
+      ExUnit.CaptureIO.capture_io(fn ->
+        assert :continue =
+                 Yoke.CLI.Repl.handle_input("/review --no-endorsements main feature", pid, "test")
+      end)
+
+    assert output =~ "Skipped 1 endorsement(s) because review_post_endorsements is disabled."
+    assert output =~ "Review completed: no new findings to triage."
+  end
 end

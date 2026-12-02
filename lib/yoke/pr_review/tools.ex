@@ -1,7 +1,11 @@
 defmodule Yoke.PRReview.Tools do
-  @moduledoc "Read-only review tools that inspect Git objects, never the mutable checkout."
+  @moduledoc "Read-only review tools that inspect Git objects and accumulate validated review findings."
 
-  @names ~w(read_file read_files list_dir grep_search glob_search git_diff git_root)
+  alias Yoke.PRReview.Accumulator
+
+  @read_names ~w(read_file read_files list_dir grep_search glob_search git_diff git_root)
+  @finding_names ~w(record_finding withdraw_finding list_findings)
+  @names @read_names ++ @finding_names
   @max_output 100_000
 
   @doc "Whether a tool belongs to the revision-pinned read-only catalog."
@@ -9,17 +13,100 @@ defmodule Yoke.PRReview.Tools do
 
   @doc "Returns the restricted tool catalog used only by review turns."
   def definitions do
-    Yoke.Plugin.DefaultTools.tools()
-    |> Enum.filter(&(&1.name in @names))
-    |> Enum.map(&with_revision_option/1)
-    |> Enum.map(
-      &Map.put(
-        &1,
-        :description,
-        &1.description <>
-          " REVIEW MODE: reads only the pinned reviewed Git revision, not the working tree."
+    read_tools =
+      Yoke.Plugin.DefaultTools.tools()
+      |> Enum.filter(&(&1.name in @read_names))
+      |> Enum.map(&with_revision_option/1)
+      |> Enum.map(
+        &Map.put(
+          &1,
+          :description,
+          &1.description <>
+            " REVIEW MODE: reads only the pinned reviewed Git revision, not the working tree."
+        )
       )
-    )
+
+    read_tools ++ finding_tool_definitions()
+  end
+
+  defp finding_tool_definitions do
+    [
+      %{
+        name: "record_finding",
+        description:
+          "Record a verified code review finding (issue or endorsement) into the review accumulator. " <>
+            "Validates schema and diff line anchoring immediately so any bad line number can be fixed right away. " <>
+            "Re-recording the same file, line, and title updates the existing finding in place.",
+        parameters: %{
+          type: "object",
+          properties: %{
+            file: %{
+              type: "string",
+              description:
+                "Path to the changed file relative to the repo root (omit or null only for general endorsements)."
+            },
+            line: %{
+              type: "integer",
+              description:
+                "RIGHT-side diff line number in the changed file (omit or null only for deleted files or general endorsements)."
+            },
+            title: %{
+              type: "string",
+              description: "Short Markdown title with `inline_code` in backticks."
+            },
+            description: %{
+              type: "string",
+              description:
+                "Clear Markdown explanation of the verified problem (never include self-retracting text)."
+            },
+            kind: %{
+              type: "string",
+              enum: ["issue", "endorsement"],
+              description: "Use \"issue\" for actionable problems, \"endorsement\" for praise."
+            },
+            severity: %{
+              type: "string",
+              enum: ["high", "medium", "low", "info"],
+              description: "Severity level (\"info\" for endorsements)."
+            },
+            fix_suggestion: %{
+              type: "string",
+              description:
+                "Concrete replacement code or recommendation (empty string for endorsements)."
+            },
+            patch: %{
+              type: "string",
+              description: "Optional unified diff patch for machine-applicable fixes."
+            }
+          },
+          required: ["title", "description", "severity"]
+        }
+      },
+      %{
+        name: "withdraw_finding",
+        description:
+          "Remove a previously recorded finding by its numeric ID if further verification disproved it.",
+        parameters: %{
+          type: "object",
+          properties: %{
+            id: %{
+              type: "integer",
+              description: "The integer ID returned when the finding was recorded."
+            }
+          },
+          required: ["id"]
+        }
+      },
+      %{
+        name: "list_findings",
+        description:
+          "List all findings currently accumulated in this review turn, with their IDs, locations, kinds, and severities.",
+        parameters: %{
+          type: "object",
+          properties: %{}
+        }
+      }
+    ]
   end
 
   defp with_revision_option(%{name: name} = tool) when name in ["read_file", "read_files"] do
@@ -50,6 +137,83 @@ defmodule Yoke.PRReview.Tools do
 
   defp dispatch("git_diff", _args, context), do: {:ok, context.raw_diff}
   defp dispatch("git_root", _args, context), do: {:ok, context.cwd}
+
+  defp dispatch("record_finding", args, %{findings_store: store} = context)
+       when is_pid(store) and is_map(args) do
+    case Accumulator.record(store, args, context) do
+      {:ok, finding, action} ->
+        verb = if action == :created, do: "Recorded", else: "Updated"
+
+        loc =
+          cond do
+            finding.file && finding.line -> "#{finding.file}:#{finding.line}"
+            finding.file -> finding.file
+            true -> "general"
+          end
+
+        {:ok,
+         "#{verb} finding ##{finding.id} (#{finding.kind}, #{finding.severity}) at #{loc}: #{finding.title}"}
+
+      {:error, reason} ->
+        {:error, "Finding was NOT recorded: #{reason}"}
+    end
+  end
+
+  defp dispatch("record_finding", _args, _context),
+    do: {:error, "Findings accumulator is not active for this review context."}
+
+  defp dispatch("withdraw_finding", %{"id" => id}, %{findings_store: store}) when is_pid(store) do
+    parsed_id =
+      cond do
+        is_integer(id) ->
+          id
+
+        is_binary(id) ->
+          case Integer.parse(String.trim(id)) do
+            {n, ""} -> n
+            _ -> nil
+          end
+
+        true ->
+          nil
+      end
+
+    case Accumulator.withdraw(store, parsed_id) do
+      {:ok, removed} -> {:ok, "Withdrew finding ##{removed.id}: #{removed.title}"}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp dispatch("withdraw_finding", _args, %{findings_store: store}) when is_pid(store),
+    do: {:error, "withdraw_finding requires an integer id."}
+
+  defp dispatch("withdraw_finding", _args, _context),
+    do: {:error, "Findings accumulator is not active for this review context."}
+
+  defp dispatch("list_findings", _args, %{findings_store: store}) when is_pid(store) do
+    case Accumulator.list(store) do
+      [] ->
+        {:ok, "No findings recorded yet."}
+
+      findings ->
+        lines =
+          Enum.map_join(findings, "\n", fn f ->
+            loc =
+              cond do
+                f.file && f.line -> "#{f.file}:#{f.line}"
+                f.file -> f.file
+                true -> "general"
+              end
+
+            "##{f.id} [#{f.kind}/#{f.severity}] #{loc} — #{f.title}"
+          end)
+
+        {:ok, "Recorded findings (#{length(findings)}):\n#{lines}"}
+    end
+  end
+
+  defp dispatch("list_findings", _args, _context),
+    do: {:error, "Findings accumulator is not active for this review context."}
 
   defp dispatch("read_file", %{"path" => path} = args, context) do
     with {:ok, relative} <- relative_path(path, context),

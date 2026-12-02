@@ -139,9 +139,9 @@ defmodule Yoke.PRReview.Findings do
     payload
     |> Enum.with_index(1)
     |> Enum.reduce_while({:ok, []}, fn {finding, index}, {:ok, acc} ->
-      case normalize_finding(finding, index) do
+      case validate_finding(finding, index) do
         {:ok, normalized} -> {:cont, {:ok, [normalized | acc]}}
-        :error -> {:halt, {:error, "Invalid finding at index #{index}."}}
+        {:error, reason} -> {:halt, {:error, "Invalid finding at index #{index}: #{reason}"}}
       end
     end)
     |> case do
@@ -152,7 +152,14 @@ defmodule Yoke.PRReview.Findings do
 
   defp normalize(_), do: {:error, "Findings payload must be a JSON array."}
 
-  defp normalize_finding(finding, index) when is_map(finding) do
+  @doc """
+  Validates and normalizes a single string-keyed finding map.
+  Returns `{:ok, normalized_finding}` or `{:error, diagnostic}`.
+  """
+  @spec validate_finding(term(), pos_integer()) :: {:ok, map()} | {:error, String.t()}
+  def validate_finding(finding, index \\ 1)
+
+  def validate_finding(finding, index) when is_map(finding) do
     id = Map.get(finding, "id", index)
     file = Map.get(finding, "file")
     line = normalize_line(Map.get(finding, "line"))
@@ -163,35 +170,62 @@ defmodule Yoke.PRReview.Findings do
     patch = normalize_patch(Map.get(finding, "patch"))
     kind = finding_kind(finding, severity, fix)
 
-    if is_integer(id) and id > 0 and nullable_file?(file) and line != :invalid and
-         nonblank?(title) and nonblank?(description) and severity in @severities and
-         is_binary(fix) and patch != :invalid and kind in ["issue", "endorsement"] and
-         not self_retracting?(title, description) do
-      base = %{
-        id: id,
-        file: file,
-        line: line,
-        title: title,
-        description: description,
-        severity: severity,
-        kind: kind,
-        fix_suggestion: if(kind == "endorsement", do: "", else: fix)
-      }
+    cond do
+      not (is_integer(id) and id > 0) ->
+        {:error, "id must be a positive integer."}
 
-      normalized =
-        if kind == "issue" and is_binary(patch) do
-          Map.put(base, :patch, patch)
-        else
-          base
-        end
+      not nullable_file?(file) ->
+        {:error, "file must be a non-empty path string or null."}
 
-      {:ok, normalized}
-    else
-      :error
+      line == :invalid ->
+        {:error, "line must be a positive integer or null."}
+
+      not nonblank?(title) ->
+        {:error, "title must be a non-empty string."}
+
+      not nonblank?(description) ->
+        {:error, "description must be a non-empty string."}
+
+      severity not in @severities ->
+        {:error, "severity must be one of: high, medium, low, info."}
+
+      not is_binary(fix) ->
+        {:error, "fix_suggestion must be a string."}
+
+      patch == :invalid ->
+        {:error, "patch must be a string or null."}
+
+      kind not in ["issue", "endorsement"] ->
+        {:error, "kind must be \"issue\" or \"endorsement\"."}
+
+      self_retracting?(title, description) ->
+        {:error,
+         "self-retracting finding rejected; drop findings that your own reasoning refutes."}
+
+      true ->
+        base = %{
+          id: id,
+          file: file,
+          line: line,
+          title: title,
+          description: description,
+          severity: severity,
+          kind: kind,
+          fix_suggestion: if(kind == "endorsement", do: "", else: fix)
+        }
+
+        normalized =
+          if kind == "issue" and is_binary(patch) do
+            Map.put(base, :patch, patch)
+          else
+            base
+          end
+
+        {:ok, normalized}
     end
   end
 
-  defp normalize_finding(_, _), do: :error
+  def validate_finding(_, _), do: {:error, "finding must be a JSON object."}
 
   # A finding whose own text retracts it is a false positive by its own
   # admission, so it is dropped rather than published.

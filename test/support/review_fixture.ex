@@ -45,6 +45,22 @@ defmodule Yoke.Test.ReviewFixture do
     }
   end
 
+  def reasoning_choice(reasoning, content \\ "", finish \\ "stop") do
+    %{
+      "choices" => [
+        %{
+          "message" => %{
+            "role" => "assistant",
+            "content" => content,
+            "reasoning_content" => reasoning
+          },
+          "finish_reason" => finish
+        }
+      ],
+      "usage" => %{"prompt_tokens" => 10, "completion_tokens" => 5}
+    }
+  end
+
   def tool_choice(name, args, id \\ "tool-1") do
     %{
       "choices" => [

@@ -92,32 +92,79 @@ defmodule Yoke.PRReview.Context do
     e -> {:error, "Cannot prepare PR review: #{Exception.message(e)}"}
   end
 
+  @doc "Validates that a single finding is anchored to the reviewed diff, with actionable diagnostics."
+  def validate_finding(finding, context) do
+    cond do
+      PRReview.endorsement?(finding) and is_nil(finding.file) ->
+        :ok
+
+      not MapSet.member?(context.changed_paths, finding.file) ->
+        changed =
+          context.changed_paths
+          |> MapSet.to_list()
+          |> Enum.sort()
+          |> Enum.take(20)
+          |> Enum.join(", ")
+
+        {:error,
+         "File #{inspect(finding.file)} is not in the reviewed diff. Changed files: #{changed}."}
+
+      is_integer(finding.line) ->
+        if MapSet.member?(context.valid_lines, {finding.file, finding.line}) do
+          :ok
+        else
+          nearest = nearest_valid_lines(context.valid_lines, finding.file, finding.line)
+
+          hint =
+            if nearest == [],
+              do: "This file has no RIGHT-side diff lines (use line: null if deleted).",
+              else: "Nearest valid RIGHT-side diff lines: #{Enum.join(nearest, ", ")}."
+
+          {:error,
+           "Line #{finding.line} in #{finding.file} is not on the RIGHT side of the reviewed diff. #{hint}"}
+        end
+
+      true ->
+        if Enum.any?(context.valid_lines, fn {file, _} -> file == finding.file end) do
+          nearest = nearest_valid_lines(context.valid_lines, finding.file, 1)
+
+          {:error,
+           "File #{finding.file} has RIGHT-side diff lines; supply a valid line number (e.g. #{Enum.join(nearest, ", ")}). Null line is only for deleted files."}
+        else
+          :ok
+        end
+    end
+  end
+
+  defp nearest_valid_lines(valid_lines, file, target_line) do
+    valid_lines
+    |> Enum.filter(fn {f, _line} -> f == file end)
+    |> Enum.map(fn {_f, line} -> line end)
+    |> Enum.sort_by(&abs(&1 - target_line))
+    |> Enum.take(8)
+    |> Enum.sort()
+  end
+
   @doc "Rejects findings without an anchor in the actual reviewed diff."
   def validate_findings(findings, context) do
     invalid =
-      Enum.reject(findings, fn finding ->
-        cond do
-          PRReview.endorsement?(finding) and is_nil(finding.file) ->
-            true
-
-          not MapSet.member?(context.changed_paths, finding.file) ->
-            false
-
-          is_integer(finding.line) ->
-            MapSet.member?(context.valid_lines, {finding.file, finding.line})
-
-          true ->
-            not Enum.any?(context.valid_lines, fn {file, _} -> file == finding.file end)
+      Enum.flat_map(findings, fn finding ->
+        case validate_finding(finding, context) do
+          :ok -> []
+          {:error, reason} -> [{finding, reason}]
         end
       end)
 
     if invalid == [] do
       :ok
     else
+      details =
+        Enum.map_join(invalid, "; ", fn {f, reason} ->
+          "#{inspect(f.title)}: #{reason}"
+        end)
+
       {:error,
-       "Review findings are not anchored to the reviewed diff: " <>
-         Enum.map_join(invalid, ", ", &inspect(&1.title)) <>
-         ". No findings were accepted or posted."}
+       "Review findings are not anchored to the reviewed diff: #{details} No findings were accepted or posted."}
     end
   end
 

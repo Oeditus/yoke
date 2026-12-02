@@ -157,10 +157,19 @@ defmodule Yoke.PRReview do
 
     """
 
-    ### 7. Structured Findings Payload
-    At the end of your response, output exactly one <findings>JSON array</findings> payload.
-    Do not wrap it in a Markdown fence. A legacy ```json findings block is supported
-    for compatibility, but the <findings> envelope is preferred.
+    ### 7. Recording & Structured Findings Payload
+    Preferred workflow: as you verify each finding, call `record_finding` immediately.
+    `record_finding` validates schema and RIGHT-side diff line anchoring on the spot,
+    and `withdraw_finding` lets you drop a finding cleanly if later evidence disproves it.
+    Use `list_findings` to review what you have recorded before finishing.
+    When you have recorded findings with `record_finding`, simply end with a concise
+    review summary — you do NOT need to repeat the JSON array (and do NOT emit an empty
+    `<findings>[]</findings>` if you recorded findings).
+
+    Alternatively (or if tools are disabled), output at the end of your response exactly
+    one <findings>JSON array</findings> payload. Do not wrap it in a Markdown fence. A
+    legacy ```json findings block is supported for compatibility, but the <findings>
+    envelope is preferred.
     Each object in the array MUST have the following structure:
     <findings>
     [
@@ -320,31 +329,37 @@ defmodule Yoke.PRReview do
     res =
       QuestionPrompt.ask_single_question(question, options, false, true, progress: {idx, total})
 
-    selected =
-      case res do
-        %{selected: [choice | _]} -> choice
-        %{custom: custom} when is_binary(custom) -> custom
-        _ -> "Accept"
-      end
+    case res do
+      %{cancelled: true} ->
+        {:ok, Enum.reverse(accepted), Enum.reverse(declined) ++ [f | rest]}
 
-    cond do
-      String.contains?(selected, "Accept ALL") or String.contains?(selected, "Accept All") ->
-        all_remaining_accepted = [f | rest]
-        {:ok, Enum.reverse(accepted) ++ all_remaining_accepted, Enum.reverse(declined)}
+      _ ->
+        selected =
+          case res do
+            %{selected: [choice | _]} -> choice
+            %{custom: custom} when is_binary(custom) -> custom
+            _ -> "Decline"
+          end
 
-      String.contains?(selected, "Decline ALL") or String.contains?(selected, "Decline All") ->
-        all_remaining_declined = [f | rest]
-        {:ok, Enum.reverse(accepted), Enum.reverse(declined) ++ all_remaining_declined}
+        cond do
+          String.contains?(selected, "Accept ALL") or String.contains?(selected, "Accept All") ->
+            all_remaining_accepted = [f | rest]
+            {:ok, Enum.reverse(accepted) ++ all_remaining_accepted, Enum.reverse(declined)}
 
-      String.contains?(selected, "Edit") ->
-        edited_f = edit_finding_interactively(f)
-        review_loop(rest, idx + 1, total, [edited_f | accepted], declined)
+          String.contains?(selected, "Decline ALL") or String.contains?(selected, "Decline All") ->
+            all_remaining_declined = [f | rest]
+            {:ok, Enum.reverse(accepted), Enum.reverse(declined) ++ all_remaining_declined}
 
-      String.starts_with?(selected, "Accept") or String.contains?(selected, "Accept") ->
-        review_loop(rest, idx + 1, total, [f | accepted], declined)
+          String.contains?(selected, "Edit") ->
+            edited_f = edit_finding_interactively(f)
+            review_loop(rest, idx + 1, total, [edited_f | accepted], declined)
 
-      true ->
-        review_loop(rest, idx + 1, total, accepted, [f | declined])
+          String.starts_with?(selected, "Accept") or String.contains?(selected, "Accept") ->
+            review_loop(rest, idx + 1, total, [f | accepted], declined)
+
+          true ->
+            review_loop(rest, idx + 1, total, accepted, [f | declined])
+        end
     end
   end
 
@@ -394,6 +409,13 @@ defmodule Yoke.PRReview do
         _ -> Formatter.gray() <> String.upcase(to_string(f.severity)) <> Formatter.reset()
       end
 
+    kind_label =
+      if endorsement?(f) do
+        Formatter.green() <> "ENDORSEMENT (observation only)" <> Formatter.reset()
+      else
+        Formatter.bold() <> "ISSUE" <> Formatter.reset()
+      end
+
     location =
       cond do
         f.file && f.line -> "#{f.file}:#{f.line}"
@@ -412,7 +434,7 @@ defmodule Yoke.PRReview do
     card = """
     #{Formatter.cyan()}╭─ 󰋗 Finding #{idx}/#{total} ───────────────────────────────────────────╮#{Formatter.reset()}
     │ #{Formatter.bold()}Title:#{Formatter.reset()} #{f.title}
-    │ #{Formatter.bold()}Location:#{Formatter.reset()} #{location}  [Severity: #{severity_colored}]
+    │ #{Formatter.bold()}Location:#{Formatter.reset()} #{location}  [Kind: #{kind_label}]  [Severity: #{severity_colored}]
     │ #{Formatter.bold()}Description:#{Formatter.reset()} #{f.description}#{fix_block}
     #{Formatter.cyan()}╰─────────────────────────────────────────────────────────────╯#{Formatter.reset()}
     """

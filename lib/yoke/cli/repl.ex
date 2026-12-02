@@ -911,12 +911,48 @@ defmodule Yoke.CLI.Repl do
         )
 
       case res do
-        {:ok, %{content: review_md}} ->
+        {:ok, %{content: review_md} = review_res} ->
           Formatter.safe_puts("\n" <> Formatter.format_agent_response(review_md) <> "\n")
           Formatter.flush()
 
-          raw_findings = Yoke.PRReview.parse_findings(review_md)
-          findings = Yoke.PRReview.drop_already_reported(raw_findings, ctx.peer_comments)
+          raw_findings =
+            case Map.fetch(review_res, :findings) do
+              {:ok, list} when is_list(list) -> list
+              _ -> Yoke.PRReview.parse_findings(review_md)
+            end
+
+          findings_after_peers =
+            Yoke.PRReview.drop_already_reported(raw_findings, ctx.peer_comments)
+
+          dropped_peers = length(raw_findings) - length(findings_after_peers)
+
+          if dropped_peers > 0 do
+            IO.puts(
+              Formatter.format_info(
+                "Filtered #{dropped_peers} finding(s) already reported by peer comments."
+              )
+            )
+          end
+
+          post_endorsements = Keyword.get(review_opts, :post_endorsements, true)
+
+          findings =
+            if post_endorsements do
+              findings_after_peers
+            else
+              kept = Yoke.PRReview.actionable_findings(findings_after_peers)
+              skipped = length(findings_after_peers) - length(kept)
+
+              if skipped > 0 do
+                IO.puts(
+                  Formatter.format_info(
+                    "Skipped #{skipped} endorsement(s) because review_post_endorsements is disabled."
+                  )
+                )
+              end
+
+              kept
+            end
 
           if findings == [] do
             IO.puts(Formatter.format_info("Review completed: no new findings to triage."))
@@ -929,21 +965,34 @@ defmodule Yoke.CLI.Repl do
             {:ok, accepted_findings, _declined} = Yoke.PRReview.interactive_review(findings)
 
             if accepted_findings != [] do
+              posted_findings =
+                if post_endorsements,
+                  do: accepted_findings,
+                  else: Yoke.PRReview.actionable_findings(accepted_findings)
+
               fix_prompt = Yoke.PRReview.build_fix_prompt(accepted_findings)
 
-              pr_body =
-                Yoke.PRReview.build_pr_comment_body(
-                  accepted_findings,
-                  fix_prompt,
-                  [{:cwd, ctx.cwd} | review_opts]
+              if posted_findings == [] do
+                IO.puts(
+                  Formatter.format_info(
+                    "No postable findings selected (endorsements posting is disabled); skipping GitHub submission."
+                  )
                 )
+              else
+                pr_body =
+                  Yoke.PRReview.build_pr_comment_body(
+                    accepted_findings,
+                    fix_prompt,
+                    [{:cwd, ctx.cwd} | review_opts]
+                  )
 
-              maybe_post_review_to_github(
-                accepted_findings,
-                pr_body,
-                ctx,
-                review_opts
-              )
+                maybe_post_review_to_github(
+                  accepted_findings,
+                  pr_body,
+                  ctx,
+                  review_opts
+                )
+              end
 
               accepted_issues = Yoke.PRReview.actionable_findings(accepted_findings)
 
@@ -3294,11 +3343,46 @@ defmodule Yoke.CLI.Repl do
   end
 
   defp maybe_post_review_to_github(accepted_findings, pr_body, ctx, review_opts) do
+    post_endorsements = Keyword.get(review_opts, :post_endorsements, true)
+    post_inline_comments = Keyword.get(review_opts, :post_inline_comments, true)
+
+    posted_findings =
+      if post_endorsements,
+        do: accepted_findings,
+        else: Yoke.PRReview.actionable_findings(accepted_findings)
+
+    inline_count =
+      if post_inline_comments do
+        Enum.count(
+          posted_findings,
+          &(&1.file && &1.line && MapSet.member?(ctx.valid_lines, {&1.file, &1.line}))
+        )
+      else
+        0
+      end
+
+    sidenote_count = length(posted_findings) - inline_count
+
+    count_summary =
+      cond do
+        posted_findings == [] ->
+          "no findings"
+
+        inline_count > 0 and sidenote_count > 0 ->
+          "#{inline_count} inline comment(s), #{sidenote_count} general note(s)"
+
+        inline_count > 0 ->
+          "#{inline_count} inline comment(s)"
+
+        true ->
+          "#{sidenote_count} general note(s)"
+      end
+
     event = Yoke.PRReview.review_event(accepted_findings)
     verdict = Yoke.PRReview.review_verdict(accepted_findings)
     review_label = if event == "COMMENT", do: "#{verdict} (comment only)", else: verdict
-    post_question = "Submit code review: #{review_label}?"
-    submit_option = "Submit code review: #{review_label}"
+    post_question = "Submit code review: #{review_label} — #{count_summary}?"
+    submit_option = "Submit code review: #{review_label} (#{count_summary})"
 
     post_options = [
       "Skip posting to GitHub (Recommended)",
@@ -3317,27 +3401,9 @@ defmodule Yoke.CLI.Repl do
     if selected_post == submit_option do
       case Yoke.PRReview.post_context_review(ctx, accepted_findings, pr_body, event, review_opts) do
         {:ok, pr_info} ->
-          post_endorsements = Keyword.get(review_opts, :post_endorsements, true)
-          post_inline_comments = Keyword.get(review_opts, :post_inline_comments, true)
-
-          posted_findings =
-            if post_endorsements,
-              do: accepted_findings,
-              else: Yoke.PRReview.actionable_findings(accepted_findings)
-
-          comments_count =
-            if post_inline_comments do
-              Enum.count(
-                posted_findings,
-                &(&1.file && &1.line && MapSet.member?(ctx.valid_lines, {&1.file, &1.line}))
-              )
-            else
-              0
-            end
-
           IO.puts(
             Formatter.format_success(
-              "Successfully posted code review: #{review_label}, with #{comments_count} inline comment(s) to GitHub PR ##{pr_info.number} (#{pr_info.url})"
+              "Successfully posted code review: #{review_label}, with #{inline_count} inline comment(s) to GitHub PR ##{pr_info.number} (#{pr_info.url})"
             )
           )
 
