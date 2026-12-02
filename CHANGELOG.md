@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.0] - 2026-12-02
+
+### Added
+
+- **Cure project detection and toolchain diagnostics**: Detect `cure.json` and `.cure` sources, supply Cure-specific development practices and workspace context, preserve `CURE_HOME` and `CURE_ESCRIPT` for subprocesses, and report Cure toolchain availability in `/doctor`.
+- **Native Cure MetaAST and write-time validation**: Added `Yoke.Cure.AST` for parsing, traversal, transformation, and source summaries through the Cure/Ragex toolchain. Validate `.cure` changes before `write_file` and `replace_file` write them to disk.
+- **Cure proof and pipe checks**: Detect unproved assumptions, potentially unguarded partial operations, missing companion proofs, and non-idiomatic nested calls. Rewrite eligible call chains into pipelines using source spans while preserving surrounding comments and formatting.
+- **Tiered Cure compiler and lint integration**: Wrap compiler checks, formatting, doctests, strict verification, trust audits, fixes, and `cure explain` diagnostics. Expose the checks through interactive linters and headless `yoke lint`, with automatic explanations for compiler error codes.
+- **Cure MCP, review plugins, and auditing**: Start the native `cure mcp` server in eligible Cure workspaces, run Cure-specific diff checks in reviews and audits, report proof-coverage metrics, and provide a Cure audit profile. The `cure_eval` tool checks or runs snippets in isolated temporary files. See [Cure Language Support](docs/CURE_SUPPORT.md).
+- **Incremental review findings**: Record, list, and withdraw findings during a review so verified issues and endorsements can be tracked as the review proceeds.
+
+### Changed
+
+- **Consistent Cure tool naming**: Expose the snippet-evaluation tool as `cure_eval` throughout tool registration, agent-loop handling, documentation, and ecosystem tests.
+- **Pinned development toolchain**: Added `mise.toml` selecting Elixir `1.21.0-rc.0` for OTP 29.
+- **Review feedback and cancellation**: Improve finding-validation diagnostics and endorsement labeling. Cancelling an interactive review declines the current and remaining findings instead of continuing to prompt.
+
+### Fixed
+
+- **Global tool-permission persistence**: Recognize permission choices naming `~/.yoke` as global rather than treating them as one-time decisions. Added regression coverage for every permission option exposed by the session.
+
 ## [0.31.1] - 2026-11-25
 
 ### Added
@@ -65,6 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Event-driven lock waiting and job monitoring**: Replaced polling-based resource lock waiting in `Yoke.TaskEngine.Orchestrator` with `Registry`-dispatched `{:lock_released, resource_key}` notifications and improved process `:DOWN` monitoring in `Yoke.TaskEngine.JobManager`.
 - **LMML 0.3 integration**: Updated `:lmml` to `~> 0.3` and streamlined LMML narrative-to-Markdown export in `Yoke.Brain.Session` and `Yoke.Brain.SessionLmml`.
 
+[0.35.0]: https://github.com/Oeditus/yoke/compare/v0.34.0...v0.35.0
 [0.31.1]: https://github.com/Oeditus/yoke/compare/v0.31.0...v0.31.1
 [0.31.0]: https://github.com/Oeditus/yoke/compare/v0.29.0...v0.31.0
 [0.29.0]: https://github.com/Oeditus/yoke/compare/v0.28.0...v0.29.0
