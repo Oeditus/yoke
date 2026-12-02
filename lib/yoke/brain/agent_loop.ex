@@ -13,6 +13,7 @@ defmodule Yoke.Brain.AgentLoop do
     list_dir
     bash
     elixir_eval
+    cure_eval
     ask_question
     grep_search
     glob_search

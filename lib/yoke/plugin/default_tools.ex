@@ -11,7 +11,7 @@ defmodule Yoke.Plugin.DefaultTools do
   @impl true
   def description,
     do:
-      "Provides default workspace tools: read_file, read_files, write_file, replace_file, list_dir, bash, elixir_eval, ask_question, and import_session."
+      "Provides default workspace tools: read_file, read_files, write_file, replace_file, list_dir, bash, elixir_eval, cure_eval, ask_question, and import_session."
 
   @impl true
   def tools do
@@ -255,7 +255,7 @@ defmodule Yoke.Plugin.DefaultTools do
         execute: &evaluate_elixir/1
       },
       %{
-        name: "evaluate_cure",
+        name: "cure_eval",
         description:
           "Type-check (`mode: \"check\"`, default) or compile and execute (`mode: \"run\"`) a Cure code snippet in an isolated temporary `.cure` file using the `cure` compiler. Automatically enriches any `Eddd` compiler error with `cure explain`.",
         parameters: %{

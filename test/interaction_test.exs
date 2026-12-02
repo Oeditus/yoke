@@ -79,6 +79,22 @@ defmodule Yoke.InteractionTest do
                {:deny, :global}
     end
 
+    test "classifies every option returned by Brain.Session.tool_permission_options/0" do
+      classified =
+        Yoke.Brain.Session.tool_permission_options()
+        |> Enum.map(&TTY.classify_tool_permission/1)
+
+      assert classified == [
+               {:allow, :once},
+               {:allow, :session},
+               {:allow, :project},
+               {:allow, :global},
+               {:deny, :once},
+               {:deny, :project},
+               {:deny, :global}
+             ]
+    end
+
     test "classifies continue / retry / loop / yes-no selections" do
       assert TTY.classify_continue_or_stop("Continue execution (100 more iterations)") == :approve
       assert TTY.classify_continue_or_stop("Stop turn here") == :deny

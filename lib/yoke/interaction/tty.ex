@@ -257,7 +257,7 @@ defmodule Yoke.Interaction.TTY do
 
     persistence =
       cond do
-        String.contains?(down, "global") -> :global
+        String.contains?(down, "global") or String.contains?(down, "~/.yoke") -> :global
         String.contains?(down, "project") -> :project
         String.contains?(down, "session") -> :session
         true -> :once

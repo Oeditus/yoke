@@ -76,7 +76,7 @@ Configure Cure rules in `.yoke/config.json` under `"cure"`:
 - `yoke lint` automatically selects `["cure_ast", "cure_fmt", "cure_check", "cure_trust", "cure_verify"]` in Cure workspaces (`cure.json` / `*.cure` without `mix.exs`).
 - Normalizes Cure diagnostics into the shared CI finding schema for GitHub annotations, step summaries, and artifacts.
 
-## Phase 5: `cure mcp`, Cure Plugins, Audit Profile & `evaluate_cure`
+## Phase 5: `cure mcp`, Cure Plugins, Audit Profile & `cure_eval`
 
 ### First-Class `cure mcp` Server (`Yoke.MCP.ServerManager`)
 - `ServerManager.start_cure_mcp/1` registers the native `cure mcp` server over stdio for live compiler-backed Cure tools.
@@ -90,7 +90,7 @@ Configure Cure rules in `.yoke/config.json` under `"cure"`:
 - Registers the `"cure"` profile (`lib/**/*.cure`, `src/**/*.cure`, `test/**/*_test.cure`, sibling `:cure` test path mapping, `cure.lock`, and `cure.json` quality gates).
 
 ### Agent Ergonomics (`Yoke.Plugin.DefaultTools`)
-- Adds the `evaluate_cure` tool (`mode: "check"` or `"run"`) to verify Cure type signatures, proof tactics, and snippets in an isolated temporary `.cure` file with automatic `cure explain <Eddd>` error enrichment.
+- Adds the `cure_eval` tool (`mode: "check"` or `"run"`) to verify Cure type signatures, proof tactics, and snippets in an isolated temporary `.cure` file with automatic `cure explain <Eddd>` error enrichment.
 
 
 

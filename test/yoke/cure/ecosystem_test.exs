@@ -115,7 +115,7 @@ defmodule Yoke.Cure.EcosystemTest do
     end
   end
 
-  describe "cure mcp & evaluate_cure tool" do
+  describe "cure mcp & cure_eval tool" do
     test "maybe_auto_start_cure_mcp/2 skips when auto_mcp is false or not a Cure project", %{
       tmp: tmp
     } do
@@ -128,9 +128,9 @@ defmodule Yoke.Cure.EcosystemTest do
       assert msg =~ "Cure executable"
     end
 
-    test "evaluate_cure tool is registered and checks a valid Cure snippet" do
+    test "cure_eval tool is registered and checks a valid Cure snippet" do
       tool_names = Enum.map(DefaultTools.tools(), & &1.name)
-      assert "evaluate_cure" in tool_names
+      assert "cure_eval" in tool_names
 
       if Compiler.available?() do
         snippet = """
