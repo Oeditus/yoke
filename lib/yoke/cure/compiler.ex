@@ -20,15 +20,24 @@ defmodule Yoke.Cure.Compiler do
 
   @type runner :: (String.t(), [String.t()], String.t() -> {String.t(), non_neg_integer()})
 
-  @doc "Resolves the `cure` executable path, or `nil` if unavailable."
+  @doc """
+  Resolves the `cure` executable path, or `nil` if unavailable.
+
+  Symlinks (including parent directory symlinks) are resolved to their real path
+  because Erlang's `escript` archive loader fails to load `cure_escript:main/1`
+  when invoked through a symlinked parent directory.
+  """
   @spec executable() :: String.t() | nil
   def executable do
-    if Code.ensure_loaded?(Ragex.Cure.Loader) and
-         function_exported?(Ragex.Cure.Loader, :find_executable, 0) do
-      Ragex.Cure.Loader.find_executable() || System.find_executable("cure")
-    else
-      System.find_executable("cure")
-    end
+    raw =
+      if Code.ensure_loaded?(Ragex.Cure.Loader) and
+           function_exported?(Ragex.Cure.Loader, :find_executable, 0) do
+        Ragex.Cure.Loader.find_executable() || System.find_executable("cure")
+      else
+        System.find_executable("cure")
+      end
+
+    resolve_realpath(raw)
   end
 
   @doc "Returns `true` when the `cure` CLI binary is available."
@@ -198,7 +207,52 @@ defmodule Yoke.Cure.Compiler do
   end
 
   defp default_runner(bin, args, cwd) do
-    System.cmd(bin, args, cd: cwd, env: Environment.build(cwd), stderr_to_stdout: true)
+    resolved_bin = if String.contains?(bin, "/"), do: resolve_realpath(bin), else: bin
+    System.cmd(resolved_bin, args, cd: cwd, env: Environment.build(cwd), stderr_to_stdout: true)
+  end
+
+  defp resolve_realpath(nil), do: nil
+
+  defp resolve_realpath(path) when is_binary(path) do
+    path
+    |> Path.expand()
+    |> do_resolve_realpath(0)
+  end
+
+  defp do_resolve_realpath(path, depth) when depth > 40, do: path
+
+  defp do_resolve_realpath(path, depth) do
+    case Path.split(path) do
+      [root | segments] -> resolve_segments(root, segments, depth)
+      [] -> path
+    end
+  end
+
+  defp resolve_segments(acc, [], _depth), do: acc
+
+  defp resolve_segments(acc, [seg | rest], depth) do
+    candidate = Path.join(acc, seg)
+
+    case File.read_link(candidate) do
+      {:ok, target} ->
+        expanded =
+          if Path.type(target) == :absolute do
+            target
+          else
+            Path.expand(target, acc)
+          end
+
+        next_path =
+          case rest do
+            [] -> expanded
+            _ -> Path.join([expanded | rest])
+          end
+
+        do_resolve_realpath(next_path, depth + 1)
+
+      {:error, _} ->
+        resolve_segments(candidate, rest, depth)
+    end
   end
 
   defp ignored_path?(rel_path) do

@@ -72,12 +72,7 @@ defmodule Yoke.CLI.Doctor do
   end
 
   defp find_cure_bin do
-    if Code.ensure_loaded?(Ragex.Cure.Loader) and
-         function_exported?(Ragex.Cure.Loader, :find_executable, 0) do
-      Ragex.Cure.Loader.find_executable() || System.find_executable("cure")
-    else
-      System.find_executable("cure")
-    end
+    Yoke.Cure.Compiler.executable()
   end
 
   defp read_cure_version(cure_bin) do

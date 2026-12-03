@@ -173,4 +173,25 @@ defmodule Yoke.Cure.CompilerAndLintTest do
       assert [%{title: "cure_trust", severity: "high"}] = trust_findings
     end
   end
+
+  describe "symlink resolution for cure executable" do
+    test "resolves symlinked parent directories before executing cure_bin", %{tmp: tmp} do
+      real_dir = Path.join([tmp, "nested", "real_dir"])
+      File.mkdir_p!(real_dir)
+
+      script_path = Path.join(real_dir, "fake_cure")
+      File.write!(script_path, "#!/bin/sh\necho \"$0\"\n")
+      File.chmod!(script_path, 0o755)
+
+      link_dir = Path.join(tmp, "dir_link")
+      File.ln_s!("nested/real_dir/", link_dir)
+
+      symlinked_bin = Path.join(link_dir, "fake_cure")
+
+      assert {:ok, output} =
+               Compiler.run_cure(["version"], cure_bin: symlinked_bin, cwd: tmp)
+
+      assert output == Path.expand(script_path)
+    end
+  end
 end
