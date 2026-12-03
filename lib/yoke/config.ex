@@ -21,6 +21,12 @@ defmodule Yoke.Config do
     "enable_context_gauge" => true,
     "enable_file_picker" => true,
     "enable_code_highlighting" => true,
+    # Thresholds above which a pasted clipboard fragment collapses into a
+    # compact "📋 [N lines]" / "📋 [N chars]" placeholder chip in the CLI
+    # line editor instead of being inserted as plain inline text.
+    # Defaults: up to 3 lines (so 4+ lines collapse) and up to 1000 chars.
+    "paste_inline_max_lines" => 3,
+    "paste_inline_max_chars" => 1000,
     # Switches the idle status bar's toggleable segment from the token/cost
     # gauge to a compact "id + message count" line (toggle: Ctrl+B or
     # `/config toggle compact_status_bar`).

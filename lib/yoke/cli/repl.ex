@@ -1887,6 +1887,14 @@ defmodule Yoke.CLI.Repl do
     :continue
   end
 
+  def handle_input("/config paste_inline_max_lines " <> val, _session_pid, _session_id) do
+    configure_non_neg_int("paste_inline_max_lines", val, "paste inline max lines")
+  end
+
+  def handle_input("/config paste_inline_max_chars " <> val, _session_pid, _session_id) do
+    configure_non_neg_int("paste_inline_max_chars", val, "paste inline max chars")
+  end
+
   def handle_input("/config toggle", _session_pid, _session_id) do
     IO.puts(
       Formatter.format_error(
@@ -1915,6 +1923,8 @@ defmodule Yoke.CLI.Repl do
     - `/config languages <lang1,lang2...>` — Explicitly specify languages used in project (or `auto` to auto-detect)
     - `/config style <starship|extended|compact|minimal>` — Switch prompt visual layout style
     - `/config prompt <template>` — Set custom prompt template (placeholders: `{session}`, `{model}`, `{mode}`, `{tasks}`)
+    - `/config paste_inline_max_lines <n>` — Max lines pasted inline before collapsing into a `📋 [N lines]` chip (default: `3`, so 4+ lines collapse)
+    - `/config paste_inline_max_chars <n>` — Max chars pasted inline before collapsing into a `📋 [N chars]` chip (default: `1000`)
     - `/config toggle <setting_key>` — Toggle feature on/off (e.g. `enable_autosuggestions`, `enable_syntax_highlighting`, `enable_context_gauge`, `compact_status_bar`)
 
     **Status Bar:** The ruler line above the prompt shows, in priority order:
@@ -3660,6 +3670,22 @@ defmodule Yoke.CLI.Repl do
   # silently shadowed, and a partial/failed write was never reported at all.
   # `Config.put_local/3` patches only the one key in the on-disk file, writes
   # atomically, and returns a result we surface here.
+  defp configure_non_neg_int(key, raw_val, label) do
+    case Integer.parse(String.trim(raw_val)) do
+      {n, ""} when n >= 0 ->
+        persist_local(key, n, "Set #{label} (`#{key}`) to #{n}")
+
+      _ ->
+        IO.puts(
+          Formatter.format_error(
+            "Usage: /config #{key} <non-negative integer> (got #{inspect(String.trim(raw_val))})"
+          )
+        )
+    end
+
+    :continue
+  end
+
   defp persist_local(key, value, success_message) do
     case Yoke.Config.put_local(key, value, ".") do
       {:ok, path} ->

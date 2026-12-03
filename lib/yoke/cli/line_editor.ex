@@ -78,12 +78,14 @@ defmodule Yoke.CLI.LineEditor do
     "/workflow"
   ]
 
-  # A pasted clipboard block (see `handle_paste/2`) collapses into a
-  # compact "📋 [N lines]" placeholder chip once it exceeds either of
-  # these thresholds -- otherwise it's inserted as ordinary, fully-
+  # Default thresholds for collapsing a pasted clipboard block (see
+  # `handle_paste/2`) into a compact "📋 [N lines]" / "📋 [N chars]"
+  # placeholder chip -- otherwise it's inserted as ordinary, fully-
   # editable multi-line text, same as a Ctrl+J-composed entry.
-  @paste_inline_max_lines 3
-  @paste_inline_max_chars 300
+  # Overridable via `"paste_inline_max_lines"` and `"paste_inline_max_chars"`
+  # in `.yoke/config.json` (or `~/.yoke/config.json`).
+  @default_paste_inline_max_lines 5
+  @default_paste_inline_max_chars 1_000
 
   # ---------------------------------------------------------------------
   # History persistence
@@ -589,13 +591,13 @@ defmodule Yoke.CLI.LineEditor do
   other editor commands). A no-op during reverse-incremental search
   (pasting into a search query isn't supported) and for an empty payload.
 
-  Short pastes (within `@paste_inline_max_lines` lines and
-  `@paste_inline_max_chars` display columns) are inserted as ordinary,
-  fully-editable text -- multi-line ones render using the same hard-
-  newline layout as Ctrl+J. Anything larger collapses into a compact
-  "📋 [N lines]" (or "📋 [N chars]" for one very long line) placeholder
-  chip so a huge paste never floods the terminal; the full original text
-  is preserved in `state.pastes` and transparently restored by
+  Short pastes (within `paste_inline_max_lines` lines, default 3 so 4+ lines
+  collapse, and `paste_inline_max_chars` display columns, default 1000) are
+  inserted as ordinary, fully-editable text -- multi-line ones render using
+  the same hard-newline layout as Ctrl+J. Anything larger collapses into a
+  compact "📋 [N lines]" (or "📋 [N chars]" for one very long line)
+  placeholder chip so a huge paste never floods the terminal; the full
+  original text is preserved in `state.pastes` and transparently restored by
   `expand_pastes/2` when the line is submitted.
   """
   def handle_paste(%{search_mode: true} = state, _text), do: state
@@ -612,9 +614,10 @@ defmodule Yoke.CLI.LineEditor do
   end
 
   defp paste_display_text(state, text) do
+    {max_lines, max_chars} = paste_inline_thresholds(state)
     line_count = text |> String.split("\n") |> length()
 
-    if line_count <= @paste_inline_max_lines and display_width(text) <= @paste_inline_max_chars do
+    if line_count <= max_lines and display_width(text) <= max_chars do
       {text, state}
     else
       pastes = Map.get(state, :pastes, %{})
@@ -622,6 +625,21 @@ defmodule Yoke.CLI.LineEditor do
       {placeholder, %{state | pastes: Map.put(pastes, placeholder, text)}}
     end
   end
+
+  defp paste_inline_thresholds(state) do
+    config = Map.get(state, :config) || Config.load_config()
+
+    max_lines =
+      non_neg_int(Map.get(config, "paste_inline_max_lines"), @default_paste_inline_max_lines)
+
+    max_chars =
+      non_neg_int(Map.get(config, "paste_inline_max_chars"), @default_paste_inline_max_chars)
+
+    {max_lines, max_chars}
+  end
+
+  defp non_neg_int(val, _default) when is_integer(val) and val >= 0, do: val
+  defp non_neg_int(_, default), do: default
 
   defp unique_paste_placeholder(pastes, text, line_count) do
     base =

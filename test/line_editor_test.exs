@@ -650,13 +650,102 @@ defmodule Yoke.LineEditorTest do
       assert new_state.pastes["📋 [20 lines]"] == text
     end
 
-    test "handle_paste/2 collapses a single very long line by character count" do
+    test "handle_paste/2 collapses a single very long line by character count (default > 1000 chars)" do
       state = LineEditor.new_state("> ")
-      text = String.duplicate("x", 500)
-      new_state = LineEditor.handle_paste(state, text)
+      within_limit = String.duplicate("x", 1000)
+      inline_state = LineEditor.handle_paste(state, within_limit)
 
-      assert Enum.join(new_state.buffer) == "📋 [500 chars]"
-      assert new_state.pastes["📋 [500 chars]"] == text
+      assert Enum.join(inline_state.buffer) == within_limit
+      assert inline_state.pastes == %{}
+
+      over_limit = String.duplicate("x", 1001)
+      collapsed_state = LineEditor.handle_paste(state, over_limit)
+
+      assert Enum.join(collapsed_state.buffer) == "📋 [1001 chars]"
+      assert collapsed_state.pastes["📋 [1001 chars]"] == over_limit
+    end
+
+    test "handle_paste/2 collapses 4+ lines by default while keeping 3 lines inline" do
+      state = LineEditor.new_state("> ")
+      three_lines = "a\nb\nc"
+      inline_state = LineEditor.handle_paste(state, three_lines)
+
+      assert Enum.join(inline_state.buffer) == three_lines
+      assert inline_state.pastes == %{}
+
+      four_lines = "a\nb\nc\nd"
+      collapsed_state = LineEditor.handle_paste(state, four_lines)
+
+      assert Enum.join(collapsed_state.buffer) == "📋 [4 lines]"
+      assert collapsed_state.pastes["📋 [4 lines]"] == four_lines
+    end
+
+    test "handle_paste/2 honors configured paste_inline_max_lines and paste_inline_max_chars" do
+      base = LineEditor.new_state("> ")
+
+      # Lower thresholds collapse shorter pastes
+      strict_state = %{
+        base
+        | config:
+            Map.merge(base.config, %{
+              "paste_inline_max_lines" => 1,
+              "paste_inline_max_chars" => 20
+            })
+      }
+
+      two_lines = "a\nb"
+      s1 = LineEditor.handle_paste(strict_state, two_lines)
+      assert Enum.join(s1.buffer) == "📋 [2 lines]"
+      assert s1.pastes["📋 [2 lines]"] == two_lines
+
+      twenty_one_chars = String.duplicate("z", 21)
+      s2 = LineEditor.handle_paste(strict_state, twenty_one_chars)
+      assert Enum.join(s2.buffer) == "📋 [21 chars]"
+      assert s2.pastes["📋 [21 chars]"] == twenty_one_chars
+
+      # Higher thresholds keep larger pastes inline
+      relaxed_state = %{
+        base
+        | config:
+            Map.merge(base.config, %{
+              "paste_inline_max_lines" => 10,
+              "paste_inline_max_chars" => 2000
+            })
+      }
+
+      six_lines = Enum.map_join(1..6, "\n", &"line #{&1}")
+      s3 = LineEditor.handle_paste(relaxed_state, six_lines)
+      assert Enum.join(s3.buffer) == six_lines
+      assert s3.pastes == %{}
+
+      long_line = String.duplicate("y", 1500)
+      s4 = LineEditor.handle_paste(relaxed_state, long_line)
+      assert Enum.join(s4.buffer) == long_line
+      assert s4.pastes == %{}
+
+      # Zero threshold collapses any non-empty paste
+      zero_state = %{
+        base
+        | config: Map.merge(base.config, %{"paste_inline_max_chars" => 0})
+      }
+
+      s5 = LineEditor.handle_paste(zero_state, "hi")
+      assert Enum.join(s5.buffer) == "📋 [2 chars]"
+      assert s5.pastes["📋 [2 chars]"] == "hi"
+
+      # Invalid/negative config values safely fall back to defaults (3 lines / 1000 chars)
+      invalid_state = %{
+        base
+        | config:
+            Map.merge(base.config, %{
+              "paste_inline_max_lines" => -1,
+              "paste_inline_max_chars" => "bad"
+            })
+      }
+
+      s6 = LineEditor.handle_paste(invalid_state, String.duplicate("a", 500))
+      assert Enum.join(s6.buffer) == String.duplicate("a", 500)
+      assert s6.pastes == %{}
     end
 
     test "handle_paste/2 normalizes CRLF and bare CR line endings before inserting" do

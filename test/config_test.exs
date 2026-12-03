@@ -47,6 +47,28 @@ defmodule Yoke.ConfigTest do
     File.rm_rf!(tmp_dir)
   end
 
+  test "defaults paste inline thresholds to 3 lines (4+ collapse) and 1000 chars and allows override" do
+    config = Config.load_config()
+    assert config["paste_inline_max_lines"] == 3
+    assert config["paste_inline_max_chars"] == 1000
+
+    tmp_dir =
+      Path.join(System.tmp_dir!(), "config_paste_test_#{System.unique_integer([:positive])}")
+
+    File.mkdir_p!(tmp_dir)
+    on_exit(fn -> File.rm_rf!(tmp_dir) end)
+
+    assert :ok =
+             Config.save_config(
+               %{"paste_inline_max_lines" => 8, "paste_inline_max_chars" => 2500},
+               tmp_dir
+             )
+
+    loaded = Config.load_config(tmp_dir)
+    assert loaded["paste_inline_max_lines"] == 8
+    assert loaded["paste_inline_max_chars"] == 2500
+  end
+
   test "defaults plan gate to enabled with threshold 2" do
     config = Config.load_config()
     assert config["plan_gate_enabled"] == true
