@@ -3388,11 +3388,14 @@ defmodule Yoke.CLI.Repl do
           "#{sidenote_count} general note(s)"
       end
 
-    event = Yoke.PRReview.review_event(accepted_findings)
+    event = Yoke.PRReview.Context.review_event(ctx, accepted_findings)
     verdict = Yoke.PRReview.review_verdict(accepted_findings)
-    review_label = if event == "COMMENT", do: "#{verdict} (comment only)", else: verdict
+    ownership_notice = Yoke.PRReview.Context.ownership_notice(ctx)
+    review_label = if event == :comment, do: "#{verdict} (comment only)", else: verdict
     post_question = "Submit code review: #{review_label} — #{count_summary}?"
     submit_option = "Submit code review: #{review_label} (#{count_summary})"
+
+    if ownership_notice, do: IO.puts(Formatter.format_info(ownership_notice))
 
     post_options = [
       "Skip posting to GitHub (Recommended)",
@@ -3411,9 +3414,18 @@ defmodule Yoke.CLI.Repl do
     if selected_post == submit_option do
       case Yoke.PRReview.post_context_review(ctx, accepted_findings, pr_body, event, review_opts) do
         {:ok, pr_info} ->
+          outcome =
+            case pr_info do
+              %{downgraded_from: "REQUEST_CHANGES"} ->
+                "#{verdict} (posted as a comment: GitHub refuses change requests on your own PR)"
+
+              _ ->
+                review_label
+            end
+
           IO.puts(
             Formatter.format_success(
-              "Successfully posted code review: #{review_label}, with #{inline_count} inline comment(s) to GitHub PR ##{pr_info.number} (#{pr_info.url})"
+              "Successfully posted code review: #{outcome}, with #{inline_count} inline comment(s) to GitHub PR ##{pr_info.number} (#{pr_info.url})"
             )
           )
 

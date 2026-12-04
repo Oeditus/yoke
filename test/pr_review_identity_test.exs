@@ -26,6 +26,9 @@ defmodule Yoke.PRReview.IdentityTest do
     File.mkdir_p!(bin)
     File.write!(Path.join(bin, "reviews.json"), "[[]]")
     File.write!(Path.join(bin, "response.json"), Json.encode!(%{id: 1000, user: %{id: 7}}))
+    # No `viewer` file by default: the authenticated login is unknown, which must
+    # never be mistaken for the PR author.
+    File.rm(Path.join(bin, "viewer"))
 
     File.write!(
       Path.join(bin, "pr.json"),
@@ -50,6 +53,9 @@ defmodule Yoke.PRReview.IdentityTest do
         /bin/cat "$root/pr.json"
         ;;
       "repo view") printf '%s\\n' 'example/repo' ;;
+      "api user")
+        if [ -f "$root/viewer" ]; then /bin/cat "$root/viewer"; else exit 1; fi
+        ;;
       "api -X")
         if [ "$3" = PUT ]; then
           if [ -f "$root/fail-dismiss" ]; then
@@ -66,11 +72,29 @@ defmodule Yoke.PRReview.IdentityTest do
           printf '%s\\n' 'GitHub Actions is not permitted to approve pull requests.' >&2
           exit 1
         fi
+        if /bin/grep -Eq '"event"[[:space:]]*:[[:space:]]*"REQUEST_CHANGES"' "$root/posted.json"; then
+          if [ -f "$root/reject-own" ]; then
+            printf '%s\\n' '{"message":"Unprocessable Entity","errors":["Review Can not request changes on your own pull request"],"status":"422"}' >&2
+            exit 1
+          fi
+        fi
         if [ -f "$root/fail-post" ]; then exit 1; fi
         if [ -f "$root/move-after-post.json" ]; then
           /bin/cp "$root/move-after-post.json" "$root/pr.json"
         fi
         /bin/cat "$root/response.json"
+        ;;
+      "pr comment")
+        while [ "$#" -gt 0 ]; do
+          if [ "$1" = "--body" ]; then printf '%s' "$2" > "$root/comment.md"; break; fi
+          shift
+        done
+        ;;
+      "pr review")
+        while [ "$#" -gt 0 ]; do
+          if [ "$1" = "--body" ]; then printf '%s' "$2" > "$root/comment.md"; break; fi
+          shift
+        done
         ;;
       "api "*)
         case "$2" in
@@ -356,6 +380,111 @@ defmodule Yoke.PRReview.IdentityTest do
     assert reason =~ "forbidden"
   end
 
+  test "a PR authored by the reviewing account is never posted as a change request", %{
+    repo: repo,
+    bin: bin
+  } do
+    File.write!(Path.join(bin, "viewer"), "author\n")
+    assert {:ok, context} = Context.resolve("42", repo)
+    assert context.pr_author == "author"
+    assert context.viewer == "author"
+
+    issue = finding()
+    body = PRReview.build_pr_comment_body([issue], "", cwd: repo)
+
+    assert {:ok, %{event: "COMMENT", downgraded_from: "REQUEST_CHANGES"}} =
+             PRReview.post_context_review(context, [issue], body)
+
+    posted = bin |> Path.join("posted.json") |> File.read!() |> Json.decode!()
+    assert posted["event"] == "COMMENT"
+    assert posted["commit_id"] == context.head_sha
+    assert [%{"body" => comment}] = posted["comments"]
+    assert comment =~ issue.title
+  end
+
+  test "someone else's PR still receives a formal change request", %{repo: repo, bin: bin} do
+    File.write!(Path.join(bin, "viewer"), "reviewer\n")
+    assert {:ok, context} = Context.resolve("42", repo)
+
+    issue = finding()
+    body = PRReview.build_pr_comment_body([issue], "", cwd: repo)
+
+    assert {:ok, %{event: "REQUEST_CHANGES"} = result} =
+             PRReview.post_context_review(context, [issue], body)
+
+    refute Map.has_key?(result, :downgraded_from)
+    posted = bin |> Path.join("posted.json") |> File.read!() |> Json.decode!()
+    assert posted["event"] == "REQUEST_CHANGES"
+  end
+
+  test "an unknown reviewing identity keeps the formal change request", %{repo: repo, bin: bin} do
+    File.write!(Path.join(bin, "viewer"), "")
+    assert {:ok, context} = Context.resolve("42", repo)
+    assert context.viewer == nil
+
+    issue = finding()
+    body = PRReview.build_pr_comment_body([issue], "", cwd: repo)
+
+    assert {:ok, %{event: "REQUEST_CHANGES"}} =
+             PRReview.post_context_review(context, [issue], body)
+  end
+
+  test "a change request GitHub refuses on ownership grounds degrades to a comment", %{
+    repo: repo,
+    bin: bin
+  } do
+    assert {:ok, context} = Context.resolve("42", repo)
+    File.write!(Path.join(bin, "reject-own"), "")
+
+    issue = finding()
+    body = PRReview.build_pr_comment_body([issue], "", cwd: repo)
+
+    assert {:ok, %{event: "COMMENT", fallback_comment: true} = result} =
+             PRReview.post_context_review(context, [issue], body)
+
+    assert result[:downgraded_from] == "REQUEST_CHANGES"
+    # The fallback posts the review body; inline findings stay in the review body
+    # section rather than being silently dropped.
+    assert File.read!(Path.join(bin, "comment.md")) =~ "Code review: Changes requested"
+  end
+
+  test "a downgraded review never dismisses an earlier change request", %{repo: repo, bin: bin} do
+    File.write!(Path.join(bin, "viewer"), "author\n")
+    assert {:ok, context} = Context.resolve("42", repo)
+    File.write!(Path.join(bin, "reviews.json"), Json.encode!([[previous_review(1)]]))
+
+    issue = finding()
+    body = PRReview.build_pr_comment_body([issue], "", cwd: repo)
+
+    assert {:error, reason} = PRReview.post_context_review(context, [issue], body)
+    assert reason =~ "was not dismissed"
+    refute File.read!(Path.join(bin, "calls")) =~ "api -X PUT"
+  end
+
+  test "a PR whose author changed since review blocks posting", %{repo: repo, bin: bin} do
+    assert {:ok, context} = Context.resolve("42", repo)
+    assert context.pr_author == "author"
+
+    # The author is part of the reviewed identity: it decides whether a change
+    # request may be published at all.
+    metadata =
+      bin
+      |> Path.join("pr.json")
+      |> File.read!()
+      |> Json.decode!()
+      |> Map.put("author", %{"login" => "someone-else"})
+
+    File.write!(Path.join(bin, "pr.json"), Json.encode!(metadata))
+    File.write!(Path.join(bin, "reviews.json"), Json.encode!([[previous_review(1)]]))
+
+    issue = finding()
+    body = PRReview.build_pr_comment_body([issue], "", cwd: repo)
+
+    assert {:error, reason} = PRReview.post_context_review(context, [issue], body)
+    assert reason =~ "author changed since review"
+    refute File.read!(Path.join(bin, "calls")) =~ "api -X"
+  end
+
   test "failed review posting never attempts dismissal", %{repo: repo, bin: bin} do
     assert {:ok, context} = Context.resolve("42", repo)
     File.write!(Path.join(bin, "fail-post"), "")
@@ -417,6 +546,22 @@ defmodule Yoke.PRReview.IdentityTest do
            }) == :ok
 
     assert ReviewDismissal.dismiss(%{pr_number: nil, repository: nil}, %{}) == :ok
+  end
+
+  defp finding(overrides \\ %{}) do
+    Map.merge(
+      %{
+        id: 1,
+        file: "sample.ex",
+        line: 1,
+        title: "Unguarded call",
+        description: "The caller crashes on an error tuple.",
+        kind: "issue",
+        severity: "high",
+        fix_suggestion: "Handle the error tuple."
+      },
+      overrides
+    )
   end
 
   defp previous_review(id, overrides \\ %{}) do

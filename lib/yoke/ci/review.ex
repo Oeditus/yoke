@@ -270,7 +270,11 @@ defmodule Yoke.CI.Review do
     do: {:error, "Cannot post a review without a PR number; run with --pr <number>."}
 
   defp post_review(context, findings, _cwd) do
-    body = PRReview.build_pr_comment_body(findings, "", cwd: context.cwd)
+    body =
+      PRReview.build_pr_comment_body(findings, "",
+        cwd: context.cwd,
+        ownership_notice: PRReview.Context.ownership_notice(context)
+      )
 
     case PRReview.post_context_review(context, findings, body) do
       {:ok, result} -> {:ok, result}

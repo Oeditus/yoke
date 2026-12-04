@@ -91,6 +91,78 @@ defmodule Yoke.PRReviewTest do
     end
   end
 
+  describe "author-relative review decisions" do
+    test "a change request on the reviewing account's own PR degrades to a comment" do
+      issue = review_finding(%{severity: "high", kind: "issue"})
+      own = own_pr_context("author")
+
+      assert PRReview.Context.own_pr?(own)
+      assert PRReview.Context.review_event(own, [issue]) == :comment
+      assert PRReview.Context.review_event(own, [issue], :approve) == :comment
+      assert PRReview.Context.ownership_notice(own) =~ "your own pull request"
+
+      # The verdict itself never depends on the publishing permission.
+      assert PRReview.review_event([issue]) == "REQUEST_CHANGES"
+      assert PRReview.review_verdict([issue]) == "Changes requested"
+    end
+
+    test "someone else's PR keeps the formal change request" do
+      issue = review_finding(%{severity: "high", kind: "issue"})
+      foreign = own_pr_context("someone-else")
+
+      refute PRReview.Context.own_pr?(foreign)
+      assert PRReview.Context.review_event(foreign, [issue]) == :request_changes
+      assert PRReview.Context.ownership_notice(foreign) == nil
+    end
+
+    test "clean reviews stay comments for every author" do
+      endorsement = review_finding(%{kind: "endorsement", title: "Clean design"})
+
+      for author <- ["author", "someone-else"] do
+        context = own_pr_context(author)
+
+        for findings <- [[], [endorsement]] do
+          assert PRReview.Context.review_event(context, findings) == :comment
+          assert PRReview.Context.review_event(context, findings, :approve) == :approve
+        end
+      end
+    end
+
+    test "unknown identities never silently drop a change request" do
+      issue = review_finding(%{severity: "high", kind: "issue"})
+
+      for {author, viewer} <- [{nil, "author"}, {"author", nil}, {nil, nil}] do
+        context = own_pr_context(author, viewer)
+        refute PRReview.Context.own_pr?(context)
+        assert PRReview.Context.review_event(context, [issue]) == :request_changes
+        assert PRReview.Context.ownership_notice(context) == nil
+      end
+
+      refute PRReview.Context.own_pr?(%{})
+    end
+
+    test "a downgraded review body explains why it is a comment" do
+      issue = review_finding(%{severity: "high", kind: "issue"})
+      notice = PRReview.Context.ownership_notice(own_pr_context("author"))
+      body = PRReview.build_pr_comment_body([issue], "", ownership_notice: notice)
+
+      assert body =~ "**Code review: Changes requested**"
+      assert body =~ "> GitHub does not allow requesting changes on your own pull request"
+
+      plain = PRReview.build_pr_comment_body([issue], "")
+      refute plain =~ "your own pull request"
+    end
+
+    test "only ownership refusals are recognised" do
+      assert PRReview.ownership_rejection?(
+               ~s({"message":"Unprocessable Entity","errors":["Review Can not request changes on your own pull request"]})
+             )
+
+      refute PRReview.ownership_rejection?("Validation Failed: line must be part of the diff")
+      refute PRReview.ownership_rejection?(nil)
+    end
+  end
+
   describe "prompt_instructions/0" do
     test "returns prompt instructions containing structured findings format" do
       instructions = PRReview.prompt_instructions()
@@ -1099,5 +1171,15 @@ defmodule Yoke.PRReviewTest do
       },
       overrides
     )
+  end
+
+  defp own_pr_context(author, viewer \\ "author") do
+    %{
+      pr_number: "42",
+      pr_url: "https://github.com/example/repo/pull/42",
+      repository: "example/repo",
+      pr_author: author,
+      viewer: viewer
+    }
   end
 end

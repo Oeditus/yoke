@@ -3,9 +3,16 @@ defmodule Yoke.PRReview.Context do
   Immutable evidence and identity shared by review generation and submission.
   Branch reviews inspect committed changes only. PR reviews fetch verified objects
   without checking out branches or modifying the user's index or working tree.
+
+  A context also records whose PR it is. GitHub rejects a formal change request on
+  a pull request authored by the reviewing account, so the author-relative review
+  event is resolved here, where the PR identity is already pinned.
   """
   alias Yoke.Git
   alias Yoke.PRReview
+
+  @typedoc "The author-relative review event a context can publish."
+  @type review_event :: :approve | :request_changes | :comment
 
   @doc "Resolves command arguments into an authoritative review context."
   def resolve(args, cwd \\ ".") do
@@ -56,6 +63,8 @@ defmodule Yoke.PRReview.Context do
          pr_number: nil,
          pr_url: nil,
          repository: nil,
+         pr_author: nil,
+         viewer: nil,
          peer_comments: [],
          changed_paths: paths,
          valid_lines: PRReview.parse_diff_right_lines(data.raw_diff)
@@ -85,11 +94,58 @@ defmodule Yoke.PRReview.Context do
            pr_number: to_string(info.number),
            pr_url: info.url,
            repository: repository,
+           pr_author: info.author,
+           viewer: PRReview.current_user(root),
            peer_comments: comments
        }}
     end
   rescue
     e -> {:error, "Cannot prepare PR review: #{Exception.message(e)}"}
+  end
+
+  @doc """
+  Resolves the author-relative review event for `findings`.
+
+  A change request on a pull request authored by the reviewing account is rejected
+  by GitHub with `422 Unprocessable Entity`, so that case degrades to a plain
+  comment. The code-review verdict itself is unchanged: it is derived from the
+  findings, never from the publishing permission.
+
+  Returns `:approve` when `findings` are clean and the caller may approve, and
+  `:comment` for clean findings that must stay a conversation comment.
+  """
+  @spec review_event(map(), [map()], :approve | :comment) :: review_event()
+  def review_event(context, findings, clean_event \\ :comment) do
+    if PRReview.actionable_findings(findings) == [] do
+      clean_event
+    else
+      if own_pr?(context), do: :comment, else: :request_changes
+    end
+  end
+
+  @doc """
+  Returns true when the reviewing account is the author of the reviewed PR.
+
+  Unknown identities are never assumed to be the author: a missing login degrades
+  to the normal posting path instead of silently dropping a change request.
+  """
+  @spec own_pr?(map()) :: boolean()
+  def own_pr?(%{pr_author: author, viewer: viewer})
+      when is_binary(author) and is_binary(viewer) do
+    String.downcase(String.trim(author)) == String.downcase(String.trim(viewer))
+  end
+
+  def own_pr?(_context), do: false
+
+  @doc """
+  Explains why a change request cannot be published on this PR, or returns `nil`.
+  """
+  @spec ownership_notice(map()) :: String.t() | nil
+  def ownership_notice(context) do
+    if own_pr?(context) do
+      "GitHub does not allow requesting changes on your own pull request (@#{context.pr_author}). " <>
+        "The review is posted as a comment with the same findings."
+    end
   end
 
   @doc "Validates that a single finding is anchored to the reviewed diff, with actionable diagnostics."
@@ -182,19 +238,24 @@ defmodule Yoke.PRReview.Context do
     end
   end
 
-  @doc "Checks that a reviewed PR still identifies the same repository and head."
+  @doc """
+  Checks that a reviewed PR still identifies the same repository, head, and author.
+
+  The author is revalidated because it decides whether a change request may be
+  published at all.
+  """
   def verify_current(context) do
     with {:ok, repository} <- PRReview.get_repo_name(context.cwd),
          true <- repository == context.repository,
          {:ok, info} <- PRReview.detect_pr(context.pr_number, context.cwd),
          true <-
            info.url == context.pr_url and info.head_sha == context.head_sha and
-             info.base_sha == context.base_sha do
+             info.base_sha == context.base_sha and info.author == context.pr_author do
       :ok
     else
       _ ->
         {:error,
-         "The PR repository, base, or head changed since review. Run /review again before posting."}
+         "The PR repository, base, head, or author changed since review. Run /review again before posting."}
     end
   end
 
