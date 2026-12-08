@@ -307,6 +307,16 @@ defmodule Yoke.CLI.Repl do
     :continue
   end
 
+  def handle_input("/btw " <> question, session_pid, _session_id) do
+    Yoke.CLI.Btw.run(session_pid, question)
+    :continue
+  end
+
+  def handle_input("/btw", session_pid, _session_id) do
+    Yoke.CLI.Btw.run(session_pid, nil)
+    :continue
+  end
+
   def handle_input("/doctor", _session_pid, _session_id) do
     Yoke.CLI.Doctor.print_report()
     :continue

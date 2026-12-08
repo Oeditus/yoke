@@ -22,12 +22,19 @@ defmodule Yoke.CI.CacheTest do
 
       for %{"with" => config} <- caches do
         paths = String.split(config["path"], "\n", trim: true)
-        assert ".ragex" in paths
+        assert ".ragex/**" in paths
+        refute ".ragex" in paths
+        assert "!.ragex/dllb.instance.json" in paths
         assert "!.ragex/**/dllb.instance.json" in paths
+        assert "!.ragex/*.sock" in paths
         assert "!.ragex/**/*.sock" in paths
-        assert config["key"] =~ "-ragex-v2-"
-        assert String.trim(config["restore-keys"]) == "${{ runner.os }}-ragex-v2-"
+        assert config["key"] =~ "-ragex-v3-"
+        assert String.trim(config["restore-keys"]) == "${{ runner.os }}-ragex-v3-"
       end
+
+      assert Enum.any?(steps, fn step ->
+               step["name"] == "Remove stale dllb runtime state"
+             end)
     end
   end
 end

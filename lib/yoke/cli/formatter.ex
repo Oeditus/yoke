@@ -129,6 +129,7 @@ defmodule Yoke.CLI.Formatter do
       #{cyan()}/alias [list|show|add|rm|run]#{reset()} Manage or execute custom session command aliases (or /<alias>)
       #{cyan()}/audit [code|ux] [--root dir]#{reset()} Audit the project: strong parts, weaknesses, codebase & UX improvements
       #{cyan()}/bash [stats|export|clear]#{reset()} View bash command calls, counts, frequencies & export Ragex tool analogs
+      #{cyan()}/btw [question]#{reset()}          Ask an unrelated side question in a temporary two-column overlay (no history pollution)
       #{cyan()}/cb#{reset()} or #{cyan()}/clipboard#{reset()}       Copy latest #{name} response to system clipboard (Markdown)
       #{cyan()}/checkpoint [label]#{reset()}     List snapshots; with a label, save conversation/provider state
       #{cyan()}/clear#{reset()}                  Clear terminal output

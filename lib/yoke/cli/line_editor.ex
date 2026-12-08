@@ -31,6 +31,7 @@ defmodule Yoke.CLI.LineEditor do
     "/alias",
     "/aliases",
     "/bash",
+    "/btw",
     "/cb",
     "/checkpoint",
     "/clear",

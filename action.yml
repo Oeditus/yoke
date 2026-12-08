@@ -243,14 +243,21 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
-          .ragex
+          .ragex/**
           .yoke
+          !.ragex/dllb.instance.json
           !.ragex/**/dllb.instance.json
+          !.ragex/*.sock
           !.ragex/**/*.sock
-        # v2 must not restore old archives containing runner-local PIDs/ports.
-        key: ${{ runner.os }}-ragex-v2-${{ hashFiles('**/*.ex', '**/*.exs', 'mix.lock', '.yoke/config.json', '.yoke/policy.json') }}
+        # v3 uses `.ragex/**` so `!` exclusions actually omit runner-local PIDs/ports.
+        key: ${{ runner.os }}-ragex-v3-${{ hashFiles('**/*.ex', '**/*.exs', 'mix.lock', '.yoke/config.json', '.yoke/policy.json') }}
         restore-keys: |
-          ${{ runner.os }}-ragex-v2-
+          ${{ runner.os }}-ragex-v3-
+
+    - name: Remove stale dllb runtime state
+      if: ${{ inputs.with-ragex == 'true' }}
+      shell: bash
+      run: rm -f .ragex/dllb.instance.json .ragex/*.sock
 
     - name: Resolve review range
       id: range

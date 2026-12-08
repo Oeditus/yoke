@@ -60,6 +60,15 @@ defmodule Yoke.CLI.Help do
     Show tracked shell-call analytics, export a JSON report, or clear analytics.
     Example: /bash export
     """,
+    "btw" => """
+    /btw [question]
+    Ask an unrelated side question in a separate ephemeral conversation without
+    polluting the active conversation history.
+    In an interactive terminal, opens a temporary two-column layout alongside the
+    current conversation; press Esc or q to close, Enter/a for follow-ups, Tab to
+    switch panes, and ↑/↓ to scroll.
+    Example: /btw What is the difference between GenServer.cast and send?
+    """,
     "checkpoint" =>
       "/checkpoint\nList saved checkpoint IDs, labels, and turns.\n/checkpoint <label>\nSave conversation/provider state (not working-tree files). Example: /checkpoint before-refactor",
     "clear" => "/clear\nClear terminal output without resetting conversation state.",
