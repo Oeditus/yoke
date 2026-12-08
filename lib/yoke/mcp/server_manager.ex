@@ -155,6 +155,7 @@ defmodule Yoke.MCP.ServerManager do
   def handle_info(:auto_start_ragex, state) do
     cwd = project_dir()
     {task, task_ref} = start_ragex_task(cwd, [])
+    maybe_spawn_cure_mcp_auto_start(cwd)
     {:noreply, %{state | ragex_status: :starting, ragex_task: task, ragex_task_ref: task_ref}}
   end
 
@@ -192,6 +193,24 @@ defmodule Yoke.MCP.ServerManager do
   def handle_info(msg, state) do
     Logger.debug("[ServerManager] Unhandled message: #{inspect(msg)}")
     {:noreply, state}
+  end
+
+  defp maybe_spawn_cure_mcp_auto_start(cwd) do
+    if Application.get_env(:yoke, :auto_start_cure_mcp, true) and
+         Yoke.CurePlugins.cure_project?(cwd) do
+      Task.start(fn ->
+        case maybe_auto_start_cure_mcp(cwd) do
+          {:ok, _} ->
+            Logger.debug("[ServerManager] Auto-started native `cure mcp` server for #{cwd}")
+
+          {:error, reason} ->
+            Logger.debug("[ServerManager] Skipping `cure mcp` auto-start: #{inspect(reason)}")
+
+          :skipped ->
+            :ok
+        end
+      end)
+    end
   end
 
   @impl true

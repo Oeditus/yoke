@@ -11,7 +11,7 @@ defmodule Yoke.Audit.Profiles do
   @default_ignore_dirs ~w(deps _build node_modules .git .elixir_ls target build dist .yoke tmp .venv venv __pycache__)
 
   @default_lockfiles ~w(
-    mix.lock cure.lock Cargo.lock package-lock.json pnpm-lock.yaml yarn.lock
+    mix.lock Cure.lock cure.lock Cargo.lock package-lock.json pnpm-lock.yaml yarn.lock
     bun.lock bun.lockb poetry.lock uv.lock Pipfile.lock go.sum Gemfile.lock
   )
 
@@ -37,26 +37,31 @@ defmodule Yoke.Audit.Profiles do
       gate_detector: :mix_aliases
     },
     "cure" => %{
-      source_globs: ["lib/**/*.cure", "src/**/*.cure"],
+      source_globs: ["lib/**/*.cure", "proofs/**/*.cure", "src/**/*.cure"],
       test_globs: ["test/**/*_test.cure", "test/**/*.cure"],
       test_mapping: :cure,
       inline_test_regex: nil,
       tools: [
-        %{key: :formatter, label: "Formatter (cure fmt)", files: ["cure.json"], builtin: true},
+        %{
+          key: :formatter,
+          label: "Formatter (cure fmt)",
+          files: ["Cure.toml", "cure.json"],
+          builtin: true
+        },
         %{
           key: :typechecker,
           label: "Type & Proof Checker (cure check)",
-          files: ["cure.json"],
+          files: ["Cure.toml", "cure.json"],
           builtin: true
         },
         %{
           key: :static_analysis,
           label: "Zero-Trust Proof Audit (cure audit trust)",
-          files: ["cure.json"],
+          files: ["Cure.toml", "cure.json"],
           builtin: true
         }
       ],
-      lockfiles: ["cure.lock"],
+      lockfiles: ["Cure.lock", "cure.lock"],
       gate_detector: :cure_gates
     },
     "rust" => %{
@@ -601,7 +606,8 @@ defmodule Yoke.Audit.Profiles do
 
   defp run_gate_detector(cwd, :cure_gates) do
     manifest_gate =
-      if File.regular?(Path.join(cwd, "cure.json")), do: ["cure.json"], else: []
+      ["Cure.toml", "cure.json"]
+      |> Enum.filter(&File.regular?(Path.join(cwd, &1)))
 
     manifest_gate ++ run_gate_detector(cwd, :task_runners)
   end

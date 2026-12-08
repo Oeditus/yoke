@@ -54,6 +54,10 @@ defmodule Yoke.Brain.Session do
     - Use `replace_file`, `write_file`, or `mcp_ragex_edit_file` / `mcp_ragex_edit_files` instead of `sed`, `awk`, or bash redirection.
     - Use dedicated git tools (`git_status`, `git_diff`, `git_commit`, `git_root`) instead of executing raw shell git commands.
     - Use `bash` ONLY for executing build/test commands, running local binaries/scripts, or system operations where no suitable dedicated tool exists.
+  - STRICT LAST RESORT FOR `python` / AD-HOC SCRATCH SCRIPTS:
+    - Call `python` / `python3` (or `perl`/`ruby`/`node` one-liners) ONLY when strictly necessary -- e.g. in an actual Python project or when a task genuinely requires Python-specific libraries with no dedicated tool or native language equivalent.
+    - NEVER write throwaway Python scripts (`/tmp/*.py`) or invoke `python3 -c` to inspect, search, parse, edit, rewrite, or analyze source files when workspace tools (`read_file`, `replace_file`, `write_file`, `grep_search`), Ragex code intelligence / MetaAST tools (`mcp_ragex_*`), or native language tools (`cure_eval`, `cure mcp`, `cure`, `elixir_eval`, `mix`, etc.) can do the job directly.
+    - NEVER iterate by creating numbered scratch scripts (`/tmp/foo.py`, `/tmp/foo2.py`, `/tmp/foo3.py`, ...) and re-running `python3` in `bash`.
   - EFFICIENT COMMAND EXECUTION & DEDICATED TOOLS:
     - For long-running build or test commands (`mix compile`, `mix test`, `cargo build`), use `bash(command: "...", async: true)` to run the command asynchronously in the background. The job runs as an OTP background worker process and will automatically send a completion message to this session when finished. NEVER poll `job_status` or execute bash polling commands (`pgrep`, `sleep`, `tail` loops) to wait for completion -- continue with other work or end your turn.
     - User environment toolchains (`~/.asdf/shims`, `~/.cargo/bin`, `ERL_HOME`) are automatically loaded into `bash` -- NEVER issue exploratory bash loops (`which erl`, `env | grep ...`, `cat ~/.asdf/...`) to locate binaries.
@@ -2673,6 +2677,14 @@ defmodule Yoke.Brain.Session do
     "This cycle is waiting on a background job via `job_status`. Background jobs notify " <>
       "this session automatically when they finish, so polling them adds no information. " <>
       "End your turn (or continue with unrelated work) and let the completion message arrive.\n\n"
+  end
+
+  defp loop_guidance(%{python_churn?: true}) do
+    "This cycle is repeatedly writing or invoking ad-hoc Python scratch scripts. " <>
+      "STOP calling `python`/`python3` as a workaround. Use dedicated workspace tools " <>
+      "(`read_file`, `replace_file`, `write_file`, `grep_search`), Ragex code-intelligence " <>
+      "and MetaAST tools (`mcp_ragex_*`), or native project tools (`cure_eval`, `cure mcp`, " <>
+      "`cure`, `elixir_eval`, `mix`) directly instead.\n\n"
   end
 
   defp loop_guidance(_loop_info), do: ""

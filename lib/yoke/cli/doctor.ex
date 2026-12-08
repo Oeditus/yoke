@@ -36,12 +36,21 @@ defmodule Yoke.CLI.Doctor do
 
   @doc """
   Checks Cure toolchain health for a Cure workspace: `cure` executable & version,
-  `cure.json` presence, and `Ragex.Cure.Loader` availability.
+  `Cure.toml` (or legacy `cure.json`) presence, `proofs/` root, and `Ragex.Cure.Loader` availability.
   """
   @spec check_cure_toolchain(String.t(), keyword()) :: map()
   def check_cure_toolchain(workspace \\ File.cwd!(), opts \\ []) do
     cure_bin = Keyword.get_lazy(opts, :cure_bin, &find_cure_bin/0)
-    has_manifest? = File.regular?(Path.join(workspace, "cure.json"))
+    manifest_path = Yoke.Cure.Compiler.manifest_path(workspace)
+
+    manifest_label =
+      case manifest_path do
+        nil -> "Cure.toml: false"
+        path -> "#{Path.basename(path)}: true"
+      end
+
+    has_proofs_dir? = File.dir?(Path.join(workspace, "proofs"))
+    proofs_suffix = if has_proofs_dir?, do: " | proofs/: true", else: ""
     loader_available? = Code.ensure_loaded?(Ragex.Cure.Loader)
 
     if is_binary(cure_bin) and cure_bin != "" do
@@ -51,14 +60,14 @@ defmodule Yoke.CLI.Doctor do
         category: "Cure Toolchain",
         status: :ok,
         details:
-          "#{version || "cure"} at #{cure_bin} | cure.json: #{has_manifest?} | MetaAST loader: #{loader_available?}"
+          "#{version || "cure"} at #{cure_bin} | #{manifest_label}#{proofs_suffix} | MetaAST loader: #{loader_available?}"
       }
     else
       %{
         category: "Cure Toolchain",
         status: :warning,
         details:
-          "cure executable not found in PATH/CURE_HOME | cure.json: #{has_manifest?} | MetaAST loader: #{loader_available?}"
+          "cure executable not found in PATH/CURE_HOME | #{manifest_label}#{proofs_suffix} | MetaAST loader: #{loader_available?}"
       }
     end
   end

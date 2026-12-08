@@ -4,7 +4,7 @@ defmodule Yoke.CurePlugins do
   on diffs during code reviews and project audits, with opt-out support.
 
   Mirrors `Yoke.ElixirPlugins` for Cure projects:
-    * Only invoked when `cwd` is a Cure project (`cure.json` or `*.cure` files)
+    * Only invoked when `cwd` is a Cure project (`Cure.toml`, `cure.json`, or `*.cure` files)
     * Respects opt-out via `cure_plugins: false`, `YOKE_CURE_PLUGINS=false`, or
       `"cure_plugins": false` in `.yoke/config.json`
     * Computes proof-coverage metrics (modules, proof containers, proof chains,
@@ -25,7 +25,7 @@ defmodule Yoke.CurePlugins do
   @doc "Returns `true` when `cwd` is a Cure project."
   @spec cure_project?(String.t()) :: boolean()
   def cure_project?(cwd \\ ".") do
-    File.regular?(Path.join(cwd, "cure.json")) or
+    Compiler.has_manifest?(cwd) or
       Compiler.discover_cure_files(cwd) != []
   end
 

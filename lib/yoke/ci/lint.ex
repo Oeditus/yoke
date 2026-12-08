@@ -238,8 +238,8 @@ defmodule Yoke.CI.Lint do
 
   defp cure_project?(cwd) do
     not File.regular?(Path.join(cwd, "mix.exs")) and
-      (File.regular?(Path.join(cwd, "cure.json")) or
-         Yoke.Cure.Compiler.discover_cure_files(cwd) != [])
+      (CureCompiler.has_manifest?(cwd) or
+         CureCompiler.discover_cure_files(cwd) != [])
   end
 
   # `Task.yield/2` has no clause for a `nil` timeout, so a missing or

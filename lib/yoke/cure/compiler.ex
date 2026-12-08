@@ -56,10 +56,21 @@ defmodule Yoke.Cure.Compiler do
     run_cure(["compile", target], opts)
   end
 
-  @doc "Runs `cure fmt --check <target>`."
+  @doc """
+  Runs `cure fmt --check <target>` (Cure v0.39.0's fail-closed algebra formatter
+  by default; pass `mode: :safe | :aggressive | :ast` to override).
+  """
   @spec fmt_check(String.t(), keyword()) :: {:ok, String.t()} | {:error, String.t()}
   def fmt_check(target \\ ".", opts \\ []) do
-    run_cure(["fmt", "--check", target], opts)
+    mode_flag =
+      case Keyword.get(opts, :mode) do
+        :safe -> ["--safe"]
+        :aggressive -> ["--aggressive"]
+        :ast -> ["--ast"]
+        _ -> []
+      end
+
+    run_cure(["fmt", "--check"] ++ mode_flag ++ [target], opts)
   end
 
   @doc "Runs `cure test --doctests` (plus any extra args)."
@@ -80,10 +91,45 @@ defmodule Yoke.Cure.Compiler do
     run_cure(args, opts)
   end
 
-  @doc "Runs `cure audit trust <Module>` to print unproved assumptions reachable from a module."
+  @doc """
+  Runs `cure audit trust <Module>` to print unproved assumptions reachable from a module.
+
+  Supports Cure v0.39.0 flags:
+    * `:path` — extra project source root (`--path <dir>`)
+    * `:format` — `:text` (default) or `:json` (`--format <fmt>`)
+    * `:strict` — boolean (`--strict`)
+    * `:target` — e.g. `"atomvm"` (`--target <target>`)
+  """
   @spec audit_trust(String.t(), keyword()) :: {:ok, String.t()} | {:error, String.t()}
   def audit_trust(module_name, opts \\ []) when is_binary(module_name) do
-    run_cure(["audit", "trust", module_name], opts)
+    flags =
+      []
+      |> maybe_flag("--path", Keyword.get(opts, :path))
+      |> maybe_flag("--format", format_opt(Keyword.get(opts, :format)))
+      |> maybe_flag("--target", Keyword.get(opts, :target))
+      |> maybe_bool_flag("--strict", Keyword.get(opts, :strict))
+
+    run_cure(["audit", "trust", module_name | flags], opts)
+  end
+
+  @doc """
+  Runs `cure audit trust --check` to verify the `Trusted.*` contract (T1–T4)
+  and reviewed `.trust` snapshots.
+  """
+  @spec audit_trust_check(keyword()) :: {:ok, String.t()} | {:error, String.t()}
+  def audit_trust_check(opts \\ []) do
+    flags =
+      []
+      |> maybe_flag("--format", format_opt(Keyword.get(opts, :format)))
+      |> maybe_bool_flag("--strict", Keyword.get(opts, :strict))
+
+    run_cure(["audit", "trust", "--check" | flags], opts)
+  end
+
+  @doc "Runs `cure doctor` to inspect environment, project, and source health."
+  @spec doctor(keyword()) :: {:ok, String.t()} | {:error, String.t()}
+  def doctor(opts \\ []) do
+    run_cure(["doctor"], opts)
   end
 
   @doc "Runs `cure fix` (`--dry-run` by default)."
@@ -141,6 +187,59 @@ defmodule Yoke.Cure.Compiler do
       end
     else
       output
+    end
+  end
+
+  @doc """
+  Returns the path to the Cure project manifest in `cwd`, preferring `Cure.toml`
+  and falling back to legacy `cure.json`, or `nil` if neither exists.
+  """
+  @spec manifest_path(String.t()) :: String.t() | nil
+  def manifest_path(cwd \\ ".") do
+    cond do
+      File.regular?(Path.join(cwd, "Cure.toml")) -> Path.join(cwd, "Cure.toml")
+      File.regular?(Path.join(cwd, "cure.json")) -> Path.join(cwd, "cure.json")
+      true -> nil
+    end
+  end
+
+  @doc """
+  Returns `true` if `cwd` contains a Cure project manifest (`Cure.toml` or legacy `cure.json`).
+  """
+  @spec has_manifest?(String.t()) :: boolean()
+  def has_manifest?(cwd \\ "."), do: is_binary(manifest_path(cwd))
+
+  @doc """
+  Reads Cure project manifest metadata from `Cure.toml` (primary) or legacy `cure.json`.
+
+  Returns a normalized string-keyed map with keys such as `"name"`, `"version"`,
+  `"edition"`, `"source_paths"`, `"proof_paths"`, `"entry_file"`, `"entry_module"`,
+  and `"manifest_file"` (`"Cure.toml"` or `"cure.json"`), or `%{}` if absent.
+  """
+  @spec read_manifest(String.t()) :: map()
+  def read_manifest(cwd \\ ".") do
+    case manifest_path(cwd) do
+      nil ->
+        %{}
+
+      path ->
+        case File.read(path) do
+          {:ok, content} ->
+            parsed =
+              if String.ends_with?(path, ".toml") do
+                parse_cure_toml(content)
+              else
+                case Yoke.Json.decode(content) do
+                  {:ok, map} when is_map(map) -> map
+                  _ -> %{}
+                end
+              end
+
+            Map.put(parsed, "manifest_file", Path.basename(path))
+
+          _ ->
+            %{}
+        end
     end
   end
 
@@ -254,6 +353,96 @@ defmodule Yoke.Cure.Compiler do
         resolve_segments(candidate, rest, depth)
     end
   end
+
+  defp maybe_flag(flags, _flag, nil), do: flags
+  defp maybe_flag(flags, _flag, ""), do: flags
+  defp maybe_flag(flags, flag, value), do: flags ++ [flag, to_string(value)]
+
+  defp maybe_bool_flag(flags, flag, true), do: flags ++ [flag]
+  defp maybe_bool_flag(flags, _flag, _), do: flags
+
+  defp format_opt(:json), do: "json"
+  defp format_opt(:text), do: "text"
+  defp format_opt(val) when is_binary(val), do: val
+  defp format_opt(_), do: nil
+
+  # Minimal, zero-dependency parser for the standard `[project]` and `[entry]`
+  # tables in `Cure.toml` (string scalars and string arrays).
+  defp parse_cure_toml(content) when is_binary(content) do
+    {acc, _section} =
+      content
+      |> String.split(~r/\r?\n/)
+      |> Enum.reduce({%{}, nil}, fn raw_line, {map, section} ->
+        line = raw_line |> strip_toml_comment() |> String.trim()
+
+        cond do
+          line == "" ->
+            {map, section}
+
+          match = Regex.run(~r/^\[([A-Za-z0-9_.\-]+)\]$/, line) ->
+            {map, Enum.at(match, 1)}
+
+          match = Regex.run(~r/^([A-Za-z0-9_\-]+)\s*=\s*(.+)$/, line) ->
+            key = Enum.at(match, 1)
+            val = parse_toml_value(String.trim(Enum.at(match, 2)))
+            {put_toml_field(map, section, key, val), section}
+
+          true ->
+            {map, section}
+        end
+      end)
+
+    acc
+  end
+
+  defp strip_toml_comment(line) do
+    # Strip `#` comments outside double-quoted strings.
+    case Regex.run(~r/^((?:"(?:\\.|[^"])*"|[^#])*)/, line) do
+      [_, head] -> head
+      _ -> line
+    end
+  end
+
+  defp parse_toml_value(raw) do
+    cond do
+      String.starts_with?(raw, "\"") and String.ends_with?(raw, "\"") ->
+        String.slice(raw, 1..-2//1)
+
+      String.starts_with?(raw, "[") and String.ends_with?(raw, "]") ->
+        raw
+        |> String.slice(1..-2//1)
+        |> then(&Regex.scan(~r/"((?:\\.|[^"])*)"/, &1, capture: :all_but_first))
+        |> List.flatten()
+
+      raw == "true" ->
+        true
+
+      raw == "false" ->
+        false
+
+      true ->
+        raw
+    end
+  end
+
+  defp put_toml_field(map, "project", key, val)
+       when key in ["name", "version", "edition", "source_paths", "proof_paths"] do
+    Map.put(map, key, val)
+  end
+
+  defp put_toml_field(map, "entry", "file", val) when is_binary(val) do
+    Map.put(map, "entry_file", val)
+  end
+
+  defp put_toml_field(map, "entry", "module", val) when is_binary(val) do
+    Map.put(map, "entry_module", val)
+  end
+
+  defp put_toml_field(map, nil, key, val) when key in ["name", "version", "edition"] do
+    Map.put(map, key, val)
+  end
+
+  defp put_toml_field(map, _section, _key, _val), do: map
 
   defp ignored_path?(rel_path) do
     rel_path

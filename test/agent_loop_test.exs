@@ -642,4 +642,85 @@ defmodule Yoke.Brain.AgentLoopTest do
       assert state3.tool_failure_counts == %{}
     end
   end
+
+  describe "Python scratch-script churn detection (Issue #25)" do
+    test "detects write_file(/tmp/embedN.py) + bash(python3 /tmp/embedN.py) loop" do
+      messages = [
+        %{"role" => "user", "content" => "Fix the Cure module"},
+        assistant_call("write_file", %{"path" => "/tmp/embed.py", "content" => "print(1)"}),
+        assistant_call("bash", %{"command" => "cd /proj && python3 /tmp/embed.py"}),
+        assistant_call("write_file", %{"path" => "/tmp/embed2.py", "content" => "print(2)"}),
+        assistant_call("bash", %{"command" => "cd /proj && python3 /tmp/embed2.py"}),
+        assistant_call("write_file", %{"path" => "/tmp/embed3.py", "content" => "print(3)"})
+      ]
+
+      next_call = %{
+        id: "call_6",
+        name: "bash",
+        arguments: %{"command" => "cd /proj && python3 /tmp/embed3.py"}
+      }
+
+      assert {:loop, %{period: 2, count: 3, python_churn?: true, waiting?: false}} =
+               AgentLoop.detect_tool_loop(messages, [next_call])
+    end
+
+    test "detects numbered scratch scripts outside /tmp sharing a stem" do
+      messages = [
+        %{"role" => "user", "content" => "Transform files"},
+        assistant_call("write_file", %{"path" => "fix1.py", "content" => "v1"}),
+        assistant_call("bash", %{"command" => "python3 fix1.py"}),
+        assistant_call("write_file", %{"path" => "fix2.py", "content" => "v2"}),
+        assistant_call("bash", %{"command" => "python3 fix2.py"}),
+        assistant_call("write_file", %{"path" => "fix3.py", "content" => "v3"})
+      ]
+
+      next_call = %{id: "c6", name: "bash", arguments: %{"command" => "python3 fix3.py"}}
+
+      assert {:loop, %{period: 2, count: 3, python_churn?: true}} =
+               AgentLoop.detect_tool_loop(messages, [next_call])
+    end
+
+    test "detects consecutive ad-hoc python3 -c invocations with distinct snippets" do
+      messages = [
+        %{"role" => "user", "content" => "Inspect AST"},
+        assistant_call("bash", %{"command" => "python3 -c 'print(1)'"}),
+        assistant_call("bash", %{"command" => "python3 -c 'print(2)'"})
+      ]
+
+      next_call = %{id: "c3", name: "bash", arguments: %{"command" => "python3 -c 'print(3)'"}}
+
+      assert {:loop, %{period: 1, count: 3, python_churn?: true}} =
+               AgentLoop.detect_tool_loop(messages, [next_call])
+    end
+
+    test "does not false-positive on legitimate Python project edits + pytest runs" do
+      messages = [
+        %{"role" => "user", "content" => "Fix tests"},
+        assistant_call("write_file", %{"path" => "src/app.py", "content" => "v1"}),
+        assistant_call("bash", %{"command" => "python3 -m pytest"}),
+        assistant_call("write_file", %{"path" => "src/app.py", "content" => "v2"}),
+        assistant_call("bash", %{"command" => "python3 -m pytest"}),
+        assistant_call("write_file", %{"path" => "src/app.py", "content" => "v3"})
+      ]
+
+      next_call = %{id: "c6", name: "bash", arguments: %{"command" => "python3 -m pytest"}}
+
+      assert :ok == AgentLoop.detect_tool_loop(messages, [next_call])
+    end
+  end
+
+  defp assistant_call(name, args) do
+    %{
+      "role" => "assistant",
+      "tool_calls" => [
+        %{
+          "id" => "tc_#{System.unique_integer([:positive])}",
+          "function" => %{
+            "name" => name,
+            "arguments" => Yoke.Json.encode!(args)
+          }
+        }
+      ]
+    }
+  end
 end

@@ -16,7 +16,7 @@ defmodule Yoke.Practices do
 
   @language_indicators %{
     "elixir" => ["mix.exs", "*.ex", "*.exs"],
-    "cure" => ["cure.json", "*.cure"],
+    "cure" => ["Cure.toml", "cure.json", "*.cure"],
     "python" => ["pyproject.toml", "setup.py", "requirements.txt", "Pipfile", "*.py"],
     "rust" => ["Cargo.toml", "*.rs"],
     "typescript" => ["tsconfig.json", "*.ts", "*.tsx"],
@@ -43,14 +43,15 @@ defmodule Yoke.Practices do
       "Write unit tests with `ExUnit` covering edge cases and boundary conditions."
     ],
     "cure" => [
-      "Follow standard Cure project structure (`cure.json`, `lib/`, `test/`, `bench/`).",
-      "Adopt proof-first development: express invariants with refinement/dependent types, companion `proof` containers, `proof chain` equational reasoning, and `with <scrut> proof <name>` (convoy pattern) instead of runtime defensive checks.",
-      "Keep production modules free of unproved assumptions (`assume`, `sorry`, `admit`): verify zero-trust compliance with `cure audit trust <Module>`.",
+      "Follow standard Cure project structure (`Cure.toml`, `lib/`, `proofs/`, `test/`, `bench/`). Place standalone proof modules under `proofs/` (Cure's first-class `proof_paths` root) and declare `[entry]` in `Cure.toml` for runnable apps.",
+      "Adopt proof-first development: express invariants with refinement/dependent types, `proof` containers, `proof chain` equational reasoning, arithmetic propositions (`Equivalent(Int, h, h + 1)`), and `with <scrut> proof <name>` (convoy pattern) instead of runtime defensive checks.",
+      "Respect the `Std.*` vs `Trusted.*` boundary: keep pure/verified code under `Std.*`/project modules free of unproved assumptions (`assume`, `sorry`, `admit`), use `Trusted.*` (`Trusted.File`, `Trusted.Env`, `Trusted.Random`, `Trusted.Time`) for unprovable host/IO operations, and verify with `cure audit trust <Module>` (or `cure audit trust --check` for `Trusted.*` contracts).",
       "Prefer the pipe operator `|>` for sequential data transformations (depth >= 2); avoid deeply nested function calls and single-use intermediate `let` bindings.",
       "Model stateful protocols and lifecycle transitions explicitly using `fsm` containers with exhaustive transitions.",
       "Use exhaustive pattern matching and total functions; refine input types (e.g. non-zero divisors, non-empty lists) instead of letting partial operations fail at runtime.",
-      "Always verify changes with `cure check <file>`, `cure test --doctests`, `cure fmt --check`, and `cure verify --strict` before reporting completion.",
-      "When the Cure compiler reports an error code (`Eddd`), run `cure explain <Eddd>` to inspect the exact diagnostic rationale before editing."
+      "Always verify changes with `cure check <file>`, `cure test --doctests`, `cure fmt --check` (fail-closed algebra formatter), and `cure verify --strict` (kernel-replayable `.cureproof` verification) before reporting completion.",
+      "When the Cure compiler reports an error code (`Eddd`), run `cure explain <Eddd>` to inspect the exact diagnostic rationale before editing.",
+      "NEVER write or run ad-hoc `python`/`python3` scratch scripts to parse, inspect, edit, or transform Cure code: use `cure_eval`, Cure's native `cure mcp` tools (`parse_cure`, `type_check_cure`, `validate_syntax`, `get_proof_state`, `try_tactic`, `get_stdlib_docs`, `get_syntax_help`), `cure` CLI (`cure check`, `cure fmt`, `cure fix`, `cure explain`, `cure doctor`), and Ragex MetaAST tools (`mcp_ragex_metaast_search`, `mcp_ragex_ast_search`, `mcp_ragex_edit_file`, `mcp_ragex_analyze_file`), which operate directly on Cure's native MetaAST."
     ],
     "python" => [
       "Adhere to PEP 8 formatting guidelines and use type hints where feasible.",
@@ -788,18 +789,18 @@ defmodule Yoke.Practices do
 
     compiler_line =
       if layout.cure_executable do
-        "Cure compiler available (`#{layout.cure_executable}`): run `cure check <file>`, `cure audit trust <Module>`, `cure test --doctests`, and `cure fmt --check` before finishing; use `cure explain <Eddd>` for any compiler error code."
+        "Cure compiler available (`#{layout.cure_executable}`): use `cure_eval`, `cure mcp` tools, Ragex MetaAST tools, and `cure check` / `cure audit trust <Module>` / `cure test --doctests` / `cure fmt --check` / `cure verify --strict` (never ad-hoc Python scripts); use `cure explain <Eddd>` for any compiler error code."
       else
-        "Cure CLI was not found in PATH; rely on in-process MetaAST syntax checks and keep types, proofs, and pipes `|>` strictly idiomatic."
+        "Cure CLI was not found in PATH; rely on in-process Ragex MetaAST tools and syntax checks (never ad-hoc Python scripts), keeping types, proofs, and pipes `|>` strictly idiomatic."
       end
 
     proof_line =
       cond do
         layout.proof_files > 0 ->
-          "Workspace already contains #{layout.proof_files} file(s) with `proof` containers—preserve existing proofs and add companion proofs for new invariants."
+          "Workspace already contains #{layout.proof_files} file(s) with `proof` containers—preserve existing proofs and add companion proofs (preferring `proofs/` when present) for new invariants."
 
         layout.cure_files > 0 ->
-          "No `proof` containers detected yet across #{layout.cure_files} `.cure` file(s)—introduce `proof` blocks and refinement types whenever invariants can be statically verified."
+          "No `proof` containers detected yet across #{layout.cure_files} `.cure` file(s)—introduce `proof` blocks (under `proofs/` or companion modules) and refinement types whenever invariants can be statically verified."
 
         true ->
           nil
@@ -813,15 +814,20 @@ defmodule Yoke.Practices do
   defp format_roots(roots), do: Enum.map_join(roots, ", ", &"`#{&1}`")
 
   @doc """
-  Detects Cure project layout, `cure.json` manifest metadata, compiler presence,
-  and proof/FSM footprint for a directory.
+  Detects Cure project layout, `Cure.toml` (or legacy `cure.json`) manifest metadata,
+  compiler presence, and proof/FSM footprint for a directory.
   """
   @spec detect_cure_layout(String.t()) :: map()
   def detect_cure_layout(cwd \\ ".") do
-    manifest = read_cure_manifest(Path.join(cwd, "cure.json"))
+    manifest = Yoke.Cure.Compiler.read_manifest(cwd)
+
+    configured_roots =
+      List.wrap(Map.get(manifest, "source_paths", [])) ++
+        List.wrap(Map.get(manifest, "proof_paths", []))
 
     source_roots =
-      ["lib", "src", "test", "bench"]
+      (["lib", "proofs", "src", "test", "bench"] ++ configured_roots)
+      |> Enum.uniq()
       |> Enum.filter(&File.dir?(Path.join(cwd, &1)))
 
     cure_files =
@@ -837,26 +843,15 @@ defmodule Yoke.Practices do
       project_name: Map.get(manifest, "name"),
       edition: Map.get(manifest, "edition"),
       version: Map.get(manifest, "version"),
+      manifest_file: Map.get(manifest, "manifest_file"),
       has_manifest: map_size(manifest) > 0,
       source_roots: source_roots,
+      proof_paths: Map.get(manifest, "proof_paths", ["proofs"]),
       cure_files: length(cure_files),
       proof_files: proof_files,
       fsm_files: fsm_files,
       cure_executable: find_cure_executable()
     }
-  end
-
-  defp read_cure_manifest(path) do
-    case File.read(path) do
-      {:ok, content} ->
-        case Yoke.Json.decode(content) do
-          {:ok, map} when is_map(map) -> map
-          _ -> %{}
-        end
-
-      _ ->
-        %{}
-    end
   end
 
   defp ignored_cure_path?(full_path, cwd) do

@@ -142,4 +142,80 @@ defmodule Yoke.Cure.EcosystemTest do
       end
     end
   end
+
+  describe "Cure v0.39.0 Cure.toml, proofs/, and trust/doctor wrappers" do
+    test "reads Cure.toml manifest, detects proofs/ root, and updates Audit/Doctor", %{tmp: tmp} do
+      File.mkdir_p!(Path.join(tmp, "lib"))
+      File.mkdir_p!(Path.join(tmp, "proofs"))
+
+      File.write!(
+        Path.join(tmp, "Cure.toml"),
+        """
+        [project]
+        name = "ml_kem"
+        version = "0.2.0"
+        edition = "2026"
+        source_paths = ["lib"]
+        proof_paths = ["proofs"]
+
+        [entry]
+        file = "lib/main.cure"
+        """
+      )
+
+      manifest = Compiler.read_manifest(tmp)
+      assert manifest["name"] == "ml_kem"
+      assert manifest["version"] == "0.2.0"
+      assert manifest["edition"] == "2026"
+      assert manifest["source_paths"] == ["lib"]
+      assert manifest["proof_paths"] == ["proofs"]
+      assert manifest["entry_file"] == "lib/main.cure"
+      assert manifest["manifest_file"] == "Cure.toml"
+
+      assert CurePlugins.cure_project?(tmp)
+      assert "cure" in Yoke.Practices.detect_languages(tmp)
+
+      layout = Yoke.Practices.detect_cure_layout(tmp)
+      assert layout.project_name == "ml_kem"
+      assert layout.edition == "2026"
+      assert "lib" in layout.source_roots
+      assert "proofs" in layout.source_roots
+
+      profile = Profiles.resolve(tmp, ["cure"])
+      assert "proofs/**/*.cure" in profile.source_globs
+      assert "Cure.lock" in profile.lockfiles
+      gates = Profiles.detect_quality_gates(tmp, profile)
+      assert "Cure.toml" in gates
+
+      check =
+        Yoke.CLI.Doctor.check_cure_toolchain(tmp,
+          cure_bin: "/usr/bin/cure",
+          cure_version: "Cure 0.39.0"
+        )
+
+      assert check.status == :ok
+      assert check.details =~ "Cure.toml: true"
+      assert check.details =~ "proofs/: true"
+    end
+
+    test "Compiler wraps v0.39.0 audit_trust flags, audit_trust_check, doctor, and fmt modes" do
+      runner = fn _bin, args, _cwd -> {Enum.join(args, " "), 0} end
+
+      assert {:ok, "audit trust MyMod --path proofs --format json --strict"} =
+               Compiler.audit_trust("MyMod",
+                 path: "proofs",
+                 format: :json,
+                 strict: true,
+                 runner: runner
+               )
+
+      assert {:ok, "audit trust --check --format json"} =
+               Compiler.audit_trust_check(format: :json, runner: runner)
+
+      assert {:ok, "doctor"} = Compiler.doctor(runner: runner)
+
+      assert {:ok, "fmt --check --safe lib/a.cure"} =
+               Compiler.fmt_check("lib/a.cure", mode: :safe, runner: runner)
+    end
+  end
 end

@@ -238,7 +238,7 @@ defmodule Yoke.Linter do
           ["go"]
 
         not File.exists?(Path.join(cwd, "mix.exs")) and
-            (File.exists?(Path.join(cwd, "cure.json")) or
+            (Yoke.Cure.Compiler.has_manifest?(cwd) or
                Yoke.Cure.Compiler.discover_cure_files(cwd) != []) ->
           ["cure_ast", "cure_check", "cure_fmt", "cure_trust"]
 

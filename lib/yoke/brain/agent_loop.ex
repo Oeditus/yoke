@@ -144,7 +144,14 @@ defmodule Yoke.Brain.AgentLoop do
       :ok
     else
       full_sequence = history_steps ++ [current_step]
-      check_cycles(full_sequence, max_period, repeatable_tools, non_cycling_tools)
+
+      case check_cycles(full_sequence, max_period, repeatable_tools, non_cycling_tools) do
+        {:loop, _} = loop ->
+          loop
+
+        :ok ->
+          detect_python_churn(full_sequence, Keyword.get(opts, :python_churn_threshold, 3))
+      end
     end
   end
 
@@ -417,6 +424,159 @@ defmodule Yoke.Brain.AgentLoop do
         {:halt, acc}
       end
     end)
+  end
+
+  # ---------------------------------------------------------------------
+  # Python scratch-script churn detection (Issue #25)
+  # ---------------------------------------------------------------------
+
+  @bash_tool_names ~w(bash cmd run_command shell exec)
+  @write_tool_names ~w(write_file replace_file)
+  @python_cmd_regex ~r/(?:^|[;&|]\s*|\s)(?:python3?|python2)\b/
+  @python_legit_module_regex ~r/\bpython[23]?\s+-m\s+(?:pytest|unittest|mypy|ruff|black|flake8|pip|venv|build|twine)\b/
+  @python_inline_regex ~r/\bpython[23]?\s+(?:-[a-zA-Z]*c\b|-)/
+  @python_tmp_arg_regex ~r/\bpython[23]?\b[^\n]*(?:\/tmp\/|\/var\/tmp\/|\btmp\/)[^\s'"]*\.py\b/
+
+  defp detect_python_churn(sequence, threshold) when is_integer(threshold) and threshold >= 2 do
+    case detect_python_write_run_cycle(sequence, threshold) do
+      {:loop, _} = loop -> loop
+      :ok -> detect_consecutive_adhoc_python(sequence, threshold)
+    end
+  end
+
+  defp detect_python_churn(_sequence, _threshold), do: :ok
+
+  # Catches repeating `write_file("/tmp/embed.py")` -> `bash("... python3 /tmp/embed.py")`
+  # -> `write_file("/tmp/embed2.py")` -> `bash("... python3 /tmp/embed2.py")` cycles where
+  # exact-argument cycle detection fails because filenames or script contents change slightly.
+  defp detect_python_write_run_cycle(sequence, threshold) do
+    pairs = trailing_python_write_run_pairs(sequence)
+
+    if length(pairs) >= threshold and scratch_python_pairs?(pairs) do
+      cycle = Enum.take(sequence, -2)
+
+      {:loop,
+       %{
+         period: 2,
+         count: length(pairs),
+         cycle: cycle,
+         waiting?: false,
+         python_churn?: true
+       }}
+    else
+      :ok
+    end
+  end
+
+  defp trailing_python_write_run_pairs(sequence) do
+    sequence
+    |> Enum.reverse()
+    |> do_collect_python_pairs([])
+  end
+
+  defp do_collect_python_pairs([run_step, write_step | rest], acc) do
+    with {:ok, _cmd} <- extract_python_bash_step(run_step),
+         {:ok, path} <- extract_python_write_step(write_step) do
+      do_collect_python_pairs(rest, [{path, run_step} | acc])
+    else
+      _ -> acc
+    end
+  end
+
+  defp do_collect_python_pairs(_rest, acc), do: acc
+
+  # Require either a scratch path (`/tmp/...`, `tmp/...`) OR numbered filename variants
+  # sharing a common stem (`embed.py`, `embed2.py`, `embed3.py`) so legitimate iterative
+  # edits to a real Python project module + running it do not false-positive.
+  defp scratch_python_pairs?(pairs) do
+    paths = Enum.map(pairs, fn {path, _step} -> path end)
+
+    all_tmp? = Enum.all?(paths, &tmp_python_path?/1)
+
+    numbered_variants? =
+      paths
+      |> Enum.uniq()
+      |> length() > 1 and
+        paths
+        |> Enum.map(&normalize_numbered_py_stem/1)
+        |> Enum.uniq()
+        |> length() == 1
+
+    all_tmp? or numbered_variants?
+  end
+
+  # Catches 3+ consecutive `bash` calls running ad-hoc `python3 -c ...` or `python3 /tmp/*.py`
+  # with tweaked arguments/filenames.
+  defp detect_consecutive_adhoc_python(sequence, threshold) do
+    trailing =
+      sequence
+      |> Enum.reverse()
+      |> Enum.take_while(&adhoc_python_bash_step?/1)
+
+    if length(trailing) >= threshold do
+      {:loop,
+       %{
+         period: 1,
+         count: length(trailing),
+         cycle: [List.last(sequence)],
+         waiting?: false,
+         python_churn?: true
+       }}
+    else
+      :ok
+    end
+  end
+
+  defp extract_python_write_step([{name, args}])
+       when name in @write_tool_names and is_map(args) do
+    path = Map.get(args, "path") || Map.get(args, "file_path")
+
+    if is_binary(path) and String.ends_with?(String.downcase(path), ".py") do
+      {:ok, path}
+    else
+      :error
+    end
+  end
+
+  defp extract_python_write_step(_), do: :error
+
+  defp extract_python_bash_step([{name, args}])
+       when name in @bash_tool_names and is_map(args) do
+    cmd = Map.get(args, "command") || Map.get(args, "cmd")
+
+    if is_binary(cmd) and
+         Regex.match?(@python_cmd_regex, cmd) and
+         not Regex.match?(@python_legit_module_regex, cmd) do
+      {:ok, cmd}
+    else
+      :error
+    end
+  end
+
+  defp extract_python_bash_step(_), do: :error
+
+  defp adhoc_python_bash_step?(step) do
+    case extract_python_bash_step(step) do
+      {:ok, cmd} ->
+        Regex.match?(@python_inline_regex, cmd) or Regex.match?(@python_tmp_arg_regex, cmd)
+
+      :error ->
+        false
+    end
+  end
+
+  defp tmp_python_path?(path) do
+    String.starts_with?(path, "/tmp/") or
+      String.starts_with?(path, "/var/tmp/") or
+      String.starts_with?(path, "tmp/") or
+      String.contains?(path, "/tmp/")
+  end
+
+  defp normalize_numbered_py_stem(path) do
+    dir = Path.dirname(path)
+    base = Path.basename(path, ".py")
+    stem = Regex.replace(~r/[_\-]?\d+$/, base, "")
+    Path.join(dir, stem)
   end
 
   defp system_notice?(content) when is_binary(content) do

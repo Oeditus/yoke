@@ -5,19 +5,20 @@ Yoke provides first-class support for the [Cure](https://cure-lang.org) dependen
 ## Phase 1: Detection, Good Practices, Environment & Doctor
 
 ### Language Detection & Good Practices (`Yoke.Practices`)
-- **Detection**: Workspaces containing `cure.json` or `*.cure` files are automatically detected as `"cure"` projects.
-- **Default Good Practices**: Baseline Cure practices emphasize:
-  - Standard Cure layout (`cure.json`, `lib/`, `test/`, `bench/`).
-  - Proof-first development (`proof` containers, `proof chain`, `with <scrut> proof <name>` convoy pattern, and refinement/dependent types).
-  - Zero unproved assumptions in production modules (`cure audit trust <Module>`).
+- **Detection**: Workspaces containing `Cure.toml`, legacy `cure.json`, or `*.cure` files are automatically detected as `"cure"` projects.
+- **Default Good Practices (Cure v0.39.0)**: Baseline Cure practices emphasize:
+  - Standard Cure layout (`Cure.toml`, `lib/`, `proofs/`, `test/`, `bench/`), with `proofs/` as a first-class source-root tier (`[project] proof_paths = ["proofs"]`) and `[entry]` for runnable apps.
+  - Proof-first development (`proof` containers, `proof chain`, arithmetic propositions such as `Equivalent(Int, h, h + 1)`, `with <scrut> proof <name>` convoy pattern, and refinement/dependent types).
+  - Clear `Std.*` vs `Trusted.*` boundary (`Trusted.File`, `Trusted.Env`, `Trusted.Random`, `Trusted.Time`) and zero unproved assumptions in production modules (`cure audit trust <Module>` / `cure audit trust --check`).
   - Idiomatic pipe operator `|>` usage for sequential data transformations.
   - Exhaustive pattern matching and explicit `fsm` modeling.
-  - Verification via `cure check`, `cure test --doctests`, `cure fmt --check`, `cure verify --strict`, and `cure explain <Eddd>`.
-- **Dynamic Workspace Introspection (`Yoke.Practices.detect_cure_layout/1`)**: Inspects `cure.json` (project name, edition, version), source roots, `cure` CLI availability, and existing `proof`/`fsm` footprint to enrich the LLM prompt preamble automatically.
+  - Verification via `cure check`, `cure test --doctests`, `cure fmt --check` (fail-closed algebra formatter), `cure verify --strict` (kernel-replayable `.cureproof` verification), `cure doctor`, and `cure explain <Eddd>`.
+  - Strict tool-first discipline: use `cure_eval`, native `cure mcp` tools, `cure` CLI, and Ragex MetaAST tools instead of ad-hoc `python`/`python3` scratch scripts.
+- **Dynamic Workspace Introspection (`Yoke.Practices.detect_cure_layout/1`)**: Inspects `Cure.toml` (with legacy `cure.json` fallback) for project name, edition, version, `source_paths`, `proof_paths`, `proofs/` directory, `cure` CLI availability, and existing `proof`/`fsm` footprint to enrich the LLM prompt preamble automatically.
 
 ### Environment & Diagnostics
 - **`Yoke.Hands.Environment`**: Preserves `CURE_HOME` and `CURE_ESCRIPT` in scrubbed subprocess environments so `cure` invocations and `Ragex.Cure.Loader` always find the user's Cure installation.
-- **`Yoke.CLI.Doctor`**: Automatically adds a **Cure Toolchain** diagnostic check in Cure workspaces, reporting `cure` executable/version, `cure.json` presence, and `Ragex.Cure.Loader` availability.
+- **`Yoke.CLI.Doctor`**: Automatically adds a **Cure Toolchain** diagnostic check in Cure workspaces, reporting `cure` executable/version, `Cure.toml` (or legacy `cure.json`) presence, `proofs/` root, and `Ragex.Cure.Loader` availability.
 
 ## Phase 2: Bare-MetaAST Engine & Write-Time Validation
 
@@ -64,7 +65,7 @@ Configure Cure rules in `.yoke/config.json` under `"cure"`:
 ## Phase 4: Tiered Cure Compiler, Linter, `cure explain` Enrichment & CI Lint
 
 ### Tiered Compiler Wrapper (`Yoke.Cure.Compiler`)
-- Wraps `cure check`, `cure compile`, `cure fmt --check`, `cure test --doctests`, `cure verify --strict`, `cure audit trust <Module>`, `cure fix`, and `cure explain <Eddd>`.
+- Wraps `cure check`, `cure compile`, `cure fmt --check` (with optional `:mode` for `:safe`, `:aggressive`, `:ast`), `cure test --doctests`, `cure verify --strict`, `cure audit trust <Module>` (with `:path`, `:format`, `:strict`, `:target`), `cure audit trust --check`, `cure doctor`, `cure fix`, and `cure explain <Eddd>`.
 - **Automatic `cure explain <Eddd>` enrichment**: whenever a Cure compiler invocation fails with error codes (`E001`–`E999`), Yoke automatically appends the corresponding `cure explain` rationale (up to 3 unique codes) so the agent fixes dependent-type/proof errors on the first pass.
 
 ### Interactive Linter (`Yoke.Linter` & `Yoke.Linter.Parser`)
@@ -79,15 +80,15 @@ Configure Cure rules in `.yoke/config.json` under `"cure"`:
 ## Phase 5: `cure mcp`, Cure Plugins, Audit Profile & `cure_eval`
 
 ### First-Class `cure mcp` Server (`Yoke.MCP.ServerManager`)
-- `ServerManager.start_cure_mcp/1` registers the native `cure mcp` server over stdio for live compiler-backed Cure tools.
-- `ServerManager.maybe_auto_start_cure_mcp/2` automatically starts `cure mcp` in Cure workspaces when `auto_mcp: true` (default) and `cure` is available.
+- `ServerManager.start_cure_mcp/1` registers the native `cure mcp` server over stdio for live compiler-backed Cure tools (`compile_cure`, `parse_cure`, `type_check_cure`, `validate_syntax`, `get_syntax_help`, `get_stdlib_docs`, `get_proof_state`, `try_tactic`).
+- `ServerManager.maybe_auto_start_cure_mcp/2` is automatically triggered on `ServerManager` startup in Cure workspaces when `auto_mcp: true` (default) and `cure` is available.
 
 ### Cure Review & Audit Plugins (`Yoke.CurePlugins`)
 - Mirrors `Yoke.ElixirPlugins` for Cure diffs in `Yoke.PRReview` and `Yoke.Audit` (opt-out via `cure_plugins: false`, `YOKE_CURE_PLUGINS=false`, or `"cure_plugins": false` in `.yoke/config.json`).
 - Runs `cure_ast`, `cure_check`, `cure_fmt`, and `cure_trust` on changed `.cure` files and computes **proof-coverage metrics** (`modules`, `proofs`, `proof_to_module_ratio`, `proof_chains`, `fsms`, `pipe_calls`).
 
 ### Cure Audit Profile (`Yoke.Audit.Profiles`)
-- Registers the `"cure"` profile (`lib/**/*.cure`, `src/**/*.cure`, `test/**/*_test.cure`, sibling `:cure` test path mapping, `cure.lock`, and `cure.json` quality gates).
+- Registers the `"cure"` profile (`lib/**/*.cure`, `proofs/**/*.cure`, `src/**/*.cure`, `test/**/*_test.cure`, sibling `:cure` test path mapping, `Cure.lock` / `cure.lock`, and `Cure.toml` / `cure.json` quality gates).
 
 ### Agent Ergonomics (`Yoke.Plugin.DefaultTools`)
 - Adds the `cure_eval` tool (`mode: "check"` or `"run"`) to verify Cure type signatures, proof tactics, and snippets in an isolated temporary `.cure` file with automatic `cure explain <Eddd>` error enrichment.
