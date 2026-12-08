@@ -74,13 +74,18 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            .ragex
+            .ragex/**
             .yoke
+            !.ragex/dllb.instance.json
             !.ragex/**/dllb.instance.json
+            !.ragex/*.sock
             !.ragex/**/*.sock
-          key: ${{ runner.os }}-ragex-v2-${{ hashFiles('**/*.ex', '**/*.exs', 'mix.lock', '.yoke/config.json', '.yoke/policy.json') }}
+          key: ${{ runner.os }}-ragex-v3-${{ hashFiles('**/*.ex', '**/*.exs', 'mix.lock', '.yoke/config.json', '.yoke/policy.json') }}
           restore-keys: |
-            ${{ runner.os }}-ragex-v2-
+            ${{ runner.os }}-ragex-v3-
+
+      - name: Remove stale dllb runtime state
+        run: rm -f .ragex/dllb.instance.json .ragex/*.sock
 
       - name: Run tests with coverage
         env:
