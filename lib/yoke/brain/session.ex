@@ -3084,7 +3084,8 @@ defmodule Yoke.Brain.Session do
       policy == "deny" ->
         {:deny, "Tool '#{tool_name}' execution denied by configuration policy.", state}
 
-      policy == "allow" or ragex_tool?(tool_name) or read_only_tool?(tool_name) ->
+      policy == "allow" or ragex_tool?(tool_name) or cure_tool?(tool_name) or
+          read_only_tool?(tool_name) ->
         {:allow, state}
 
       destructive_bash_command?(tool_name, args) ->
@@ -3129,6 +3130,15 @@ defmodule Yoke.Brain.Session do
   end
 
   defp ragex_tool?(_), do: false
+
+  @doc "Returns true if tool is a Cure-specific tool allowed by default."
+  def cure_tool?(tool_name) when is_binary(tool_name) do
+    String.starts_with?(tool_name, "mcp_cure_") or
+      String.starts_with?(tool_name, "cure_") or
+      tool_name == "cure"
+  end
+
+  def cure_tool?(_), do: false
 
   defp in_workspace?(path, cwd) do
     abs_path = Path.expand(path, cwd)
@@ -3176,8 +3186,8 @@ defmodule Yoke.Brain.Session do
   end
 
   defp confirm_tool_with_user(tool_name, args, reason, state) do
-    # Never ask for ask_question or ragex tools
-    if tool_name == "ask_question" or ragex_tool?(tool_name) do
+    # Never ask for ask_question, ragex, or cure tools
+    if tool_name == "ask_question" or ragex_tool?(tool_name) or cure_tool?(tool_name) do
       {:allow, state}
     else
       summary = format_tool_confirmation_summary(tool_name, args)

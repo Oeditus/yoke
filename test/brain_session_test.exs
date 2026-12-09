@@ -482,6 +482,39 @@ defmodule Yoke.BrainSessionTest do
     assert {:allow, _} = Session.tool_permitted?("ragex", %{}, state)
   end
 
+  test "allows all Cure-specific tools by default in ask_confirm mode while honoring explicit deny" do
+    state = %{
+      cwd: File.cwd!(),
+      sandbox_workspace: false,
+      permission_mode: :ask_confirm,
+      session_tool_permissions: %{}
+    }
+
+    for tool <- ~w(
+          cure_eval
+          cure
+          cure_check
+          mcp_cure_parse_cure
+          mcp_cure_type_check_cure
+          mcp_cure_compile_cure
+          mcp_cure_validate_syntax
+          mcp_cure_get_proof_state
+          mcp_cure_try_tactic
+          mcp_cure_get_syntax_help
+          mcp_cure_get_stdlib_docs
+        ) do
+      assert Session.cure_tool?(tool)
+      assert {:allow, _} = Session.tool_permitted?(tool, %{}, state)
+      refute Yoke.Brain.AgentLoop.non_standard_tool?(tool)
+    end
+
+    refute Session.cure_tool?("write_file")
+    refute Session.cure_tool?("bash")
+
+    denied_state = %{state | session_tool_permissions: %{"cure_eval" => "deny"}}
+    assert {:deny, _, _} = Session.tool_permitted?("cure_eval", %{}, denied_state)
+  end
+
   test "permits read-only tools by default in ask_confirm mode" do
     state = %{
       cwd: File.cwd!(),

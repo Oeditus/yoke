@@ -195,6 +195,26 @@ defmodule Yoke.Cure.ChecksTest do
       findings = Pipes.check(ast, file: "lib/demo.cure")
       assert Enum.any?(findings, &(&1.rule == "cure.pipe.single_use_bindings"))
     end
+
+    test "recognizes inline proof declarations (v0.40.0) as companion proof witnesses" do
+      ast =
+        {:container, [container_type: :module, name: "InlineProofMod", line: 1],
+         [
+           {:function_def, [name: "add", arity: 2, visibility: :public, line: 2],
+            [{:variable, [line: 2], "x"}]},
+           {:function_def,
+            [
+              name: "sum_ok",
+              arity: 0,
+              visibility: :public,
+              return_type: {:refinement_type, [binder: "_proof_x"], []},
+              line: 3
+            ], [{:literal, [line: 3], 196}]}
+         ]}
+
+      findings = Proofs.check(ast, file: "lib/inline_proof_mod.cure")
+      refute Enum.any?(findings, &(&1.rule == "cure.proof.missing_companion_proof"))
+    end
   end
 
   describe "End-to-end Cure source checks & deterministic pipe auto-fixer" do

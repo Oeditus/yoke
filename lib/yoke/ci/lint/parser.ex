@@ -235,7 +235,7 @@ defmodule Yoke.CI.Lint.Parser do
   # ---------------------------------------------------------------------
 
   @cure_ast_line ~r/^(.+?\.cure):(\d+)(?::\d+)?\s+\[(HIGH|MEDIUM|LOW)\]\s+([a-zA-Z0-9_\.]+):\s*(.+)$/
-  @cure_diag_line ~r/^(.+?\.cure):(\d+)(?::\d+)?:?\s*(?:\[(E\d{3,4})\]\s*)?(.+)$/
+  @cure_diag_line ~r/^(.+?\.cure):(\d+)(?::\d+)?:?\s*(?:\[([EH]\d{3,4})\]\s*)?(.+)$/
 
   defp parse_cure_ast(output) do
     output
@@ -278,6 +278,7 @@ defmodule Yoke.CI.Lint.Parser do
     case Regex.run(@cure_diag_line, String.trim(line)) do
       [_, file, line_no, code, message] ->
         title = if code != "", do: "#{tool} [#{code}]", else: tool
+        severity = if String.starts_with?(code, "H"), do: "low", else: "high"
 
         [
           %{
@@ -286,7 +287,7 @@ defmodule Yoke.CI.Lint.Parser do
             line: String.to_integer(line_no),
             title: title,
             description: String.trim(message),
-            severity: "high",
+            severity: severity,
             kind: "issue",
             fix_suggestion: ""
           }

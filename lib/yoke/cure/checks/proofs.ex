@@ -181,10 +181,26 @@ defmodule Yoke.Cure.Checks.Proofs do
 
   defp has_proof_witness_in_body?(body) do
     AST.walk(body, false, fn
-      {:with_abs, meta, _}, _acc -> Keyword.has_key?(meta, :proof)
-      {:proof_chain, _, _}, _acc -> true
-      {:proof_application, _, _}, _acc -> true
-      _, acc -> acc
+      {:with_abs, meta, _}, _acc ->
+        Keyword.has_key?(meta, :proof)
+
+      {:proof_chain, _, _}, _acc ->
+        true
+
+      {:proof_application, _, _}, _acc ->
+        true
+
+      {:function_def, meta, _}, acc ->
+        case Keyword.get(meta, :return_type) do
+          {:refinement_type, rmeta, _} ->
+            Keyword.get(rmeta, :binder) == "_proof_x" or acc
+
+          _ ->
+            acc
+        end
+
+      _, acc ->
+        acc
     end)
   end
 

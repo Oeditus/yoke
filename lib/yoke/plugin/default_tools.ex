@@ -257,7 +257,7 @@ defmodule Yoke.Plugin.DefaultTools do
       %{
         name: "cure_eval",
         description:
-          "Type-check (`mode: \"check\"`, default) or compile and execute (`mode: \"run\"`) a Cure code snippet in an isolated temporary `.cure` file using the `cure` compiler. Automatically enriches any `Eddd` compiler error with `cure explain`.",
+          "Type-check (`mode: \"check\"`, default, includes compiler tips `H001`–`H019`) or compile and execute (`mode: \"run\"`) a Cure code snippet in an isolated temporary `.cure` file using the `cure` compiler. Automatically enriches any `Eddd` compiler error with `cure explain`. Allowed by default.",
         parameters: %{
           type: "object",
           properties: %{
@@ -266,6 +266,11 @@ defmodule Yoke.Plugin.DefaultTools do
               type: "string",
               enum: ["check", "run"],
               description: "Execution mode: `check` (default, fast type/proof check) or `run`."
+            },
+            hints: %{
+              type: "boolean",
+              description:
+                "Control Cure v0.40.0 compiler tips (`H001`–`H019`): in `run` mode pass `true` for `--hints`; in `check` mode pass `false` for `--no-tips`."
             }
           },
           required: ["code"]
@@ -943,6 +948,7 @@ defmodule Yoke.Plugin.DefaultTools do
 
   def evaluate_cure(%{"code" => code} = args) when is_binary(code) do
     mode = Map.get(args, "mode", "check")
+    hints = Map.get(args, "hints")
 
     tmp_path =
       Path.join(
@@ -953,8 +959,17 @@ defmodule Yoke.Plugin.DefaultTools do
     try do
       with :ok <- File.write(tmp_path, code) do
         case mode do
-          "run" -> Yoke.Cure.Compiler.run_cure(["run", tmp_path], cwd: Path.dirname(tmp_path))
-          _ -> Yoke.Cure.Compiler.check(tmp_path, cwd: Path.dirname(tmp_path))
+          "run" ->
+            run_args = if hints == true, do: ["run", "--hints", tmp_path], else: ["run", tmp_path]
+            Yoke.Cure.Compiler.run_cure(run_args, cwd: Path.dirname(tmp_path))
+
+          _ ->
+            check_opts =
+              if hints == false,
+                do: [cwd: Path.dirname(tmp_path), tips: false],
+                else: [cwd: Path.dirname(tmp_path)]
+
+            Yoke.Cure.Compiler.check(tmp_path, check_opts)
         end
       end
     after

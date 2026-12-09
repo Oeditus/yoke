@@ -15,6 +15,7 @@ defmodule Yoke.Cure.Compiler do
   alias Yoke.Hands.Environment
 
   @error_code_regex ~r/\b(E\d{3,4})\b/
+  @tip_code_regex ~r/\b(H\d{3})\b/
   @max_explained_codes 3
   @ignored_dirs MapSet.new(~w(_build deps node_modules .git .yoke tmp target dist build))
 
@@ -44,16 +45,44 @@ defmodule Yoke.Cure.Compiler do
   @spec available?() :: boolean()
   def available?, do: is_binary(executable())
 
-  @doc "Runs `cure check <target>` (type-check + refinement/proof check without codegen)."
-  @spec check(String.t(), keyword()) :: {:ok, String.t()} | {:error, String.t()}
+  @doc """
+  Runs `cure check <target...>` (type-check + refinement/proof check + compiler
+  tips `H001`–`H019` without codegen).
+
+  Accepts a single path string or a list of file paths (Cure v0.40.0 multi-file
+  `cure check`). Pass `tips: false` (or `hints: false`) to append `--no-tips`.
+  """
+  @spec check(String.t() | [String.t()], keyword()) :: {:ok, String.t()} | {:error, String.t()}
   def check(target \\ ".", opts \\ []) do
-    run_cure(["check", target], opts)
+    targets =
+      case target do
+        list when is_list(list) -> list
+        path when is_binary(path) -> [path]
+      end
+
+    no_tips? =
+      Keyword.get(opts, :tips) == false or Keyword.get(opts, :hints) == false
+
+    flags = if no_tips?, do: ["--no-tips"], else: []
+    run_cure(["check" | flags ++ targets], opts)
   end
 
-  @doc "Runs `cure compile <target>`."
-  @spec compile(String.t(), keyword()) :: {:ok, String.t()} | {:error, String.t()}
-  def compile(target \\ ".", opts \\ []) do
-    run_cure(["compile", target], opts)
+  @doc """
+  Runs `cure compile [target]`.
+
+  When `target` is `nil` or `""`, compiles the entire `Cure.toml` project
+  (Cure v0.40.0 project-wide `cure compile`). Pass `hints: true` (or
+  `tips: true`) to emit compiler tips (`H001`–`H019`) via `--hints`.
+  """
+  @spec compile(String.t() | nil, keyword()) :: {:ok, String.t()} | {:error, String.t()}
+  def compile(target \\ nil, opts \\ []) do
+    hints? = Keyword.get(opts, :hints, false) == true or Keyword.get(opts, :tips, false) == true
+    flags = if hints?, do: ["--hints"], else: []
+
+    target_args =
+      if is_binary(target) and target != "", do: [target], else: []
+
+    run_cure(["compile" | flags ++ target_args], opts)
   end
 
   @doc """
@@ -139,7 +168,18 @@ defmodule Yoke.Cure.Compiler do
     run_cure(args, opts)
   end
 
-  @doc "Runs `cure explain <Eddd>` for a specific Cure compiler error code."
+  @doc "Runs `cure migrate --proofs` (`--dry-run` by default) to migrate legacy proof files into `proofs/`."
+  @spec migrate_proofs(keyword()) :: {:ok, String.t()} | {:error, String.t()}
+  def migrate_proofs(opts \\ []) do
+    args =
+      if Keyword.get(opts, :dry_run, true),
+        do: ["migrate", "--proofs", "--dry-run"],
+        else: ["migrate", "--proofs"]
+
+    run_cure(args, opts)
+  end
+
+  @doc "Runs `cure explain <code>` for a specific Cure compiler error (`Eddd`) or tip (`H001`–`H019`) code."
   @spec explain(String.t(), keyword()) :: {:ok, String.t()} | {:error, String.t()}
   def explain(code, opts \\ []) when is_binary(code) do
     run_cure(["explain", code], Keyword.put(opts, :auto_explain_errors, false))
@@ -151,6 +191,17 @@ defmodule Yoke.Cure.Compiler do
   @spec extract_error_codes(String.t()) :: [String.t()]
   def extract_error_codes(output) when is_binary(output) do
     @error_code_regex
+    |> Regex.scan(output, capture: :all_but_first)
+    |> List.flatten()
+    |> Enum.uniq()
+  end
+
+  @doc """
+  Extracts unique Cure compiler tip codes (`H001`–`H019`) from output text.
+  """
+  @spec extract_tip_codes(String.t()) :: [String.t()]
+  def extract_tip_codes(output) when is_binary(output) do
+    @tip_code_regex
     |> Regex.scan(output, capture: :all_but_first)
     |> List.flatten()
     |> Enum.uniq()

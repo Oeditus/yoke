@@ -6,14 +6,16 @@ Yoke provides first-class support for the [Cure](https://cure-lang.org) dependen
 
 ### Language Detection & Good Practices (`Yoke.Practices`)
 - **Detection**: Workspaces containing `Cure.toml`, legacy `cure.json`, or `*.cure` files are automatically detected as `"cure"` projects.
-- **Default Good Practices (Cure v0.39.0)**: Baseline Cure practices emphasize:
-  - Standard Cure layout (`Cure.toml`, `lib/`, `proofs/`, `test/`, `bench/`), with `proofs/` as a first-class source-root tier (`[project] proof_paths = ["proofs"]`) and `[entry]` for runnable apps.
-  - Proof-first development (`proof` containers, `proof chain`, arithmetic propositions such as `Equivalent(Int, h, h + 1)`, `with <scrut> proof <name>` convoy pattern, and refinement/dependent types).
-  - Clear `Std.*` vs `Trusted.*` boundary (`Trusted.File`, `Trusted.Env`, `Trusted.Random`, `Trusted.Time`) and zero unproved assumptions in production modules (`cure audit trust <Module>` / `cure audit trust --check`).
-  - Idiomatic pipe operator `|>` usage for sequential data transformations.
+- **Default Good Practices (Cure v0.40.0)**: Baseline Cure practices emphasize:
+  - Standard Cure layout (`Cure.toml`, `lib/`, `proofs/`, `test/`, `bench/`), with `proofs/` as a first-class source-root tier (`[project] proof_paths = ["proofs"]`, `cure migrate --proofs`) and `[entry]` for runnable apps.
+  - Proof-first development (`proof` containers, inline `proof name : lhs == rhs` declarations, `proof chain`, type-level custom/built-in infix operators `++`/`<>`/`|>` and list literals inside `Equivalent(...)`/indexed ADTs/`typealias`, `with <scrut> proof <name>` convoy pattern, and refinement/dependent types).
+  - Cure v0.40.0 ergonomics sugar: operator placeholder lambdas (`_ != ""`, `_ * 2`, `_ + _`), expanded `^x` pin patterns (top-level & nested across primitives, `String`, and `Equatable`), grouped `use Std.{...}`, bare `Unit` block statements, `const`/`local const`, tuple & ADT parameter destructuring, tuple literal patterns, `matches(expr, Pat)`, and container-first `Std.Map`/`Std.Set`/`Std.NonEmpty`.
+  - Clear `Std.*` vs `Trusted.*` boundary (93 canonical stdlib modules: 86 `Std.*` + 7 `Trusted.*`) and zero unproved assumptions in production modules (`cure audit trust <Module>` / `cure audit trust --check`).
+  - Idiomatic pipe operator `|>` usage (including piping into bare qualified names and `match`).
   - Exhaustive pattern matching and explicit `fsm` modeling.
-  - Verification via `cure check`, `cure test --doctests`, `cure fmt --check` (fail-closed algebra formatter), `cure verify --strict` (kernel-replayable `.cureproof` verification), `cure doctor`, and `cure explain <Eddd>`.
-  - Strict tool-first discipline: use `cure_eval`, native `cure mcp` tools, `cure` CLI, and Ragex MetaAST tools instead of ad-hoc `python`/`python3` scratch scripts.
+  - Compiler Tips (`H001`–`H019`): read non-fatal `:hint` tips from `cure check` / `cure compile --hints` / `cure run --hints`, inspect with `cure explain <H0xx>`, and suppress intentional exceptions with `@allow(:H0xx)` / `@allow(:rule_name)` / `@allow(:tips)`.
+  - Verification via `cure check` (multi-file), project-wide `cure compile`, `cure test --doctests`, `cure fmt --check` (fail-closed algebra formatter), `cure verify --strict` (kernel-replayable `.cureproof` verification), `cure doctor`, and `cure explain <Eddd|H0xx>`.
+  - Strict tool-first discipline: use `cure_eval`, native `cure mcp` tools (`mcp_cure_*`), `cure` CLI, and Ragex MetaAST tools instead of ad-hoc `python`/`python3` scratch scripts. All Cure-specific tools (`cure_eval`, `mcp_cure_*`, `cure_*`) are allowed by default without interactive confirmation prompts (explicit `"deny"` policies and workspace sandboxing still apply).
 - **Dynamic Workspace Introspection (`Yoke.Practices.detect_cure_layout/1`)**: Inspects `Cure.toml` (with legacy `cure.json` fallback) for project name, edition, version, `source_paths`, `proof_paths`, `proofs/` directory, `cure` CLI availability, and existing `proof`/`fsm` footprint to enrich the LLM prompt preamble automatically.
 
 ### Environment & Diagnostics
@@ -65,8 +67,8 @@ Configure Cure rules in `.yoke/config.json` under `"cure"`:
 ## Phase 4: Tiered Cure Compiler, Linter, `cure explain` Enrichment & CI Lint
 
 ### Tiered Compiler Wrapper (`Yoke.Cure.Compiler`)
-- Wraps `cure check`, `cure compile`, `cure fmt --check` (with optional `:mode` for `:safe`, `:aggressive`, `:ast`), `cure test --doctests`, `cure verify --strict`, `cure audit trust <Module>` (with `:path`, `:format`, `:strict`, `:target`), `cure audit trust --check`, `cure doctor`, `cure fix`, and `cure explain <Eddd>`.
-- **Automatic `cure explain <Eddd>` enrichment**: whenever a Cure compiler invocation fails with error codes (`E001`–`E999`), Yoke automatically appends the corresponding `cure explain` rationale (up to 3 unique codes) so the agent fixes dependent-type/proof errors on the first pass.
+- Wraps `cure check` (single or multi-file, with optional `tips: false` for `--no-tips`), `cure compile` (project-wide with no target, or targeted, with optional `hints: true` for `--hints`), `cure fmt --check` (with optional `:mode` for `:safe`, `:aggressive`, `:ast`), `cure test --doctests`, `cure verify --strict`, `cure audit trust <Module>` (with `:path`, `:format`, `:strict`, `:target`), `cure audit trust --check`, `cure migrate --proofs` (with `:dry_run`), `cure doctor`, `cure fix`, and `cure explain <Eddd|H0xx>`.
+- **Automatic `cure explain <Eddd>` enrichment** and **`H001`–`H019` tip-code extraction**: whenever a Cure compiler invocation fails with error codes (`E001`–`E999`), Yoke automatically appends the corresponding `cure explain` rationale (up to 3 unique codes) so the agent fixes dependent-type/proof errors on the first pass. `extract_tip_codes/1` extracts compiler tip codes (`H001`–`H019`), and `explain/2` works for both `Eddd` and `H0xx` codes.
 
 ### Interactive Linter (`Yoke.Linter` & `Yoke.Linter.Parser`)
 - Adds `cure` (composite), `cure_ast` (in-process bare MetaAST), `cure_check`, `cure_fmt`, `cure_trust`, `cure_verify`, and `cure_fix`.
@@ -80,8 +82,9 @@ Configure Cure rules in `.yoke/config.json` under `"cure"`:
 ## Phase 5: `cure mcp`, Cure Plugins, Audit Profile & `cure_eval`
 
 ### First-Class `cure mcp` Server (`Yoke.MCP.ServerManager`)
-- `ServerManager.start_cure_mcp/1` registers the native `cure mcp` server over stdio for live compiler-backed Cure tools (`compile_cure`, `parse_cure`, `type_check_cure`, `validate_syntax`, `get_syntax_help`, `get_stdlib_docs`, `get_proof_state`, `try_tactic`).
+- `ServerManager.start_cure_mcp/1` registers the native `cure mcp` server over stdio for live compiler-backed Cure tools (`mcp_cure_compile_cure`, `mcp_cure_parse_cure`, `mcp_cure_type_check_cure`, `mcp_cure_validate_syntax`, `mcp_cure_get_syntax_help`, `mcp_cure_get_stdlib_docs`, `mcp_cure_get_proof_state`, `mcp_cure_try_tactic`).
 - `ServerManager.maybe_auto_start_cure_mcp/2` is automatically triggered on `ServerManager` startup in Cure workspaces when `auto_mcp: true` (default) and `cure` is available.
+- All Cure-specific tools (`cure_eval`, `mcp_cure_*`, `cure_*`, `cure`) are allowed by default in `Yoke.Brain.Session.tool_permitted?/3` (mirroring `ragex_tool?/1`) and treated as standard tools in `Yoke.Brain.AgentLoop`.
 
 ### Cure Review & Audit Plugins (`Yoke.CurePlugins`)
 - Mirrors `Yoke.ElixirPlugins` for Cure diffs in `Yoke.PRReview` and `Yoke.Audit` (opt-out via `cure_plugins: false`, `YOKE_CURE_PLUGINS=false`, or `"cure_plugins": false` in `.yoke/config.json`).
@@ -91,7 +94,7 @@ Configure Cure rules in `.yoke/config.json` under `"cure"`:
 - Registers the `"cure"` profile (`lib/**/*.cure`, `proofs/**/*.cure`, `src/**/*.cure`, `test/**/*_test.cure`, sibling `:cure` test path mapping, `Cure.lock` / `cure.lock`, and `Cure.toml` / `cure.json` quality gates).
 
 ### Agent Ergonomics (`Yoke.Plugin.DefaultTools`)
-- Adds the `cure_eval` tool (`mode: "check"` or `"run"`) to verify Cure type signatures, proof tactics, and snippets in an isolated temporary `.cure` file with automatic `cure explain <Eddd>` error enrichment.
+- Adds the `cure_eval` tool (`mode: "check"` or `"run"`, optional `hints` boolean for `--hints` / `--no-tips`) to verify Cure type signatures, proof tactics, and snippets in an isolated temporary `.cure` file with compiler tips (`H001`–`H019`) and automatic `cure explain <Eddd>` error enrichment. Allowed by default without confirmation prompts.
 
 
 

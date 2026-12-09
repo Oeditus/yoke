@@ -217,5 +217,55 @@ defmodule Yoke.Cure.EcosystemTest do
       assert {:ok, "fmt --check --safe lib/a.cure"} =
                Compiler.fmt_check("lib/a.cure", mode: :safe, runner: runner)
     end
+
+    test "Compiler supports Cure v0.40.0 tips/hints flags, multi-file check, project-wide compile, and migrate_proofs" do
+      runner = fn _bin, args, _cwd -> {Enum.join(args, " "), 0} end
+
+      assert {:ok, "check --no-tips lib/a.cure lib/b.cure"} =
+               Compiler.check(["lib/a.cure", "lib/b.cure"], tips: false, runner: runner)
+
+      assert {:ok, "compile"} = Compiler.compile(nil, runner: runner)
+
+      assert {:ok, "compile --hints"} = Compiler.compile(nil, hints: true, runner: runner)
+
+      assert {:ok, "compile --hints lib/a.cure"} =
+               Compiler.compile("lib/a.cure", hints: true, runner: runner)
+
+      assert {:ok, "migrate --proofs --dry-run"} = Compiler.migrate_proofs(runner: runner)
+
+      assert {:ok, "migrate --proofs"} = Compiler.migrate_proofs(dry_run: false, runner: runner)
+
+      assert ["H001", "H019"] =
+               Compiler.extract_tip_codes(
+                 "lib/a.cure:4:2 [H001] Use binder pipe\nlib/a.cure:1:1 [H019] Group use imports\n[H001] dup"
+               )
+    end
+
+    test "Practices include Cure v0.40.0 syntax, tips, and detect inline proof declarations", %{
+      tmp: tmp
+    } do
+      items = Yoke.Practices.default_practices_for("cure")
+      joined = Enum.join(items, "\n")
+
+      assert joined =~ "H001"
+      assert joined =~ "H019"
+      assert joined =~ "@allow"
+      assert joined =~ "^x"
+      assert joined =~ "proof name : lhs == rhs"
+      assert joined =~ "use Std.{Io, String, List, Map}"
+
+      File.mkdir_p!(Path.join(tmp, "lib"))
+
+      File.write!(
+        Path.join(tmp, "lib/arith.cure"),
+        """
+        mod Arith
+          proof seven_by_seven : 91 + 105 == 196
+        """
+      )
+
+      layout = Yoke.Practices.detect_cure_layout(tmp)
+      assert layout.proof_files == 1
+    end
   end
 end

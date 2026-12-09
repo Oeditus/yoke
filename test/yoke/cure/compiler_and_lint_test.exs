@@ -164,6 +164,15 @@ defmodule Yoke.Cure.CompilerAndLintTest do
       assert [%{file: "lib/a.cure", line: 9, title: "cure_check [E042]", severity: "high"}] =
                check_findings
 
+      tip_findings =
+        CILintParser.parse(
+          "cure_check",
+          "lib/a.cure:4:2 [H002] Nested calls can be rewritten with |>"
+        )
+
+      assert [%{file: "lib/a.cure", line: 4, title: "cure_check [H002]", severity: "low"}] =
+               tip_findings
+
       fmt_findings = CILintParser.parse("cure_fmt", "lib/a.cure\n")
       assert [%{file: "lib/a.cure", title: "cure_fmt", severity: "low"}] = fmt_findings
 

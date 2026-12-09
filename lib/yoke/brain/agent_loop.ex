@@ -625,7 +625,10 @@ defmodule Yoke.Brain.AgentLoop do
   end
 
   def non_standard_tool?(name) when is_binary(name) do
-    name not in @standard_tools
+    name not in @standard_tools and
+      name != "cure" and
+      not String.starts_with?(name, "mcp_cure_") and
+      not String.starts_with?(name, "cure_")
   end
 
   def non_standard_tool?(_), do: false
