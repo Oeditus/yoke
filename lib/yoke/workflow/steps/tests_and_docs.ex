@@ -27,6 +27,17 @@ defmodule Yoke.Workflow.Steps.TestsAndDocs do
   or updated.
   """
 
+  @cure_instruction """
+  Review the Cure code changes made so far on this branch (compare against the \
+  branch's starting point/base). For every behavioral change: (1) add or \
+  update companion proofs (under `proofs/` or inline `proof name : lhs == rhs`) \
+  and automated tests / doctests covering it, and (2) update any affected \
+  documentation (`##` / `### ... ###` doc comments, README, or docs/ pages) to \
+  reflect the new behavior. Do not skip this even if you believe a change is \
+  trivial. When finished, briefly summarize the proofs, tests, and docs added \
+  or updated.
+  """
+
   @impl true
   def run(context, _params) do
     case run_for(context.cwd, context.run_id, "workflow", Map.get(context, :provider_options, [])) do
@@ -44,9 +55,10 @@ defmodule Yoke.Workflow.Steps.TestsAndDocs do
     session_id = "workflow-#{run_id}-tests-#{label}-#{System.unique_integer([:positive])}"
 
     opts = Keyword.merge(provider_opts, session_id: session_id, cwd: cwd)
+    instruction = if cure_only_project?(cwd), do: @cure_instruction, else: @instruction
 
     with {:ok, pid} <- SessionSupervisor.start_session(opts),
-         {:ok, response} <- Session.send_user_message(pid, @instruction) do
+         {:ok, response} <- Session.send_user_message(pid, instruction) do
       SessionSupervisor.stop_session(pid)
 
       Store.append_transcript(
@@ -56,26 +68,39 @@ defmodule Yoke.Workflow.Steps.TestsAndDocs do
         cwd
       )
 
-      case run_mix_test(cwd) do
+      case run_project_tests(cwd) do
         {:ok, _out} ->
           {:ok, response.content}
 
         {:error, out} ->
-          {:error, "`mix test` failed after the tests/docs pass for #{label}:\n#{out}"}
+          {:error, "Test suite failed after the tests/docs pass for #{label}:\n#{out}"}
       end
     else
       {:error, reason} -> {:error, "Tests/docs pass failed for #{label}: #{inspect(reason)}"}
     end
   end
 
+  defp cure_only_project?(cwd) do
+    not File.exists?(Path.join(cwd, "mix.exs")) and Yoke.CurePlugins.cure_project?(cwd)
+  end
+
+  defp run_project_tests(cwd) do
+    cond do
+      File.exists?(Path.join(cwd, "mix.exs")) ->
+        run_mix_test(cwd)
+
+      Yoke.CurePlugins.cure_project?(cwd) and Yoke.Cure.Compiler.available?() ->
+        Yoke.Cure.Compiler.test(cwd: cwd)
+
+      true ->
+        {:ok, "(no test runner detected at #{cwd}; skipping)"}
+    end
+  end
+
   defp run_mix_test(cwd) do
-    if File.exists?(Path.join(cwd, "mix.exs")) do
-      case System.cmd("mix", ["test"], cd: cwd, stderr_to_stdout: true) do
-        {out, 0} -> {:ok, out}
-        {out, _code} -> {:error, out}
-      end
-    else
-      {:ok, "(no mix.exs found at #{cwd}; skipping `mix test`)"}
+    case System.cmd("mix", ["test"], cd: cwd, stderr_to_stdout: true) do
+      {out, 0} -> {:ok, out}
+      {out, _code} -> {:error, out}
     end
   rescue
     e -> {:error, "Failed to run `mix test`: #{Exception.message(e)}"}

@@ -16,7 +16,7 @@ defmodule Yoke.Cure.Checks.Finding do
   ]
 
   @type severity :: :high | :medium | :low
-  @type category :: :proof | :pipe | :style
+  @type category :: :proof | :pipe | :tip | :style
 
   @type t :: %__MODULE__{
           file: String.t() | nil,

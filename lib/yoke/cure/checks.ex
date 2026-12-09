@@ -1,13 +1,13 @@
 defmodule Yoke.Cure.Checks do
   @moduledoc """
-  Unified runner for Cure bare-MetaAST static analysis checks (`Proofs` + `Pipes`).
+  Unified runner for Cure bare-MetaAST static analysis checks (`Proofs` + `Pipes` + in-process `Tips`).
 
   Parses each `.cure` file once into bare MetaAST via `Yoke.Cure.AST` and runs
   all enabled checks according to `Yoke.Cure.Config`.
   """
 
   alias Yoke.Cure.AST
-  alias Yoke.Cure.Checks.{Finding, Pipes, Proofs}
+  alias Yoke.Cure.Checks.{Finding, Pipes, Proofs, Tips}
   alias Yoke.Cure.Config
 
   @doc """
@@ -26,11 +26,27 @@ defmodule Yoke.Cure.Checks do
           enforce_pipes: cfg.enforce_pipes,
           pipe_min_depth: cfg.pipe_min_depth,
           enforce_proofs: cfg.enforce_proofs,
-          forbid_assumptions: cfg.forbid_assumptions
+          forbid_assumptions: cfg.forbid_assumptions,
+          enable_tips: cfg.enable_tips
         ]
 
+        proof_findings = Proofs.check(ast, check_opts)
+        pipe_findings = Pipes.check(ast, check_opts)
+
+        pipe_lines =
+          pipe_findings
+          |> Enum.map(& &1.line)
+          |> MapSet.new()
+
+        tip_findings =
+          ast
+          |> Tips.check(check_opts)
+          |> Enum.reject(fn f ->
+            f.rule == "cure.tip.H002" and MapSet.member?(pipe_lines, f.line)
+          end)
+
         findings =
-          (Proofs.check(ast, check_opts) ++ Pipes.check(ast, check_opts))
+          (proof_findings ++ pipe_findings ++ tip_findings)
           |> Enum.sort_by(fn f -> {f.line || 0, f.column || 0, f.rule} end)
 
         {:ok, findings}

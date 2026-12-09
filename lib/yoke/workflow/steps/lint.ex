@@ -19,6 +19,19 @@ defmodule Yoke.Workflow.Steps.Lint do
     base = Map.get(context, :original_branch, "main")
     tools = Map.get(params, "tools", "all")
 
+    if cure_lint_mode?(context.cwd, tools) do
+      run_cure_lint(context, base, tools)
+    else
+      run_elixir_lint(context, base, tools)
+    end
+  end
+
+  defp cure_lint_mode?(cwd, tools) do
+    tools == "cure" or
+      (not File.exists?(Path.join(cwd, "mix.exs")) and Yoke.CurePlugins.cure_project?(cwd))
+  end
+
+  defp run_elixir_lint(context, base, tools) do
     with {:ok, _} <- check_format(context.cwd),
          {:ok, credo_out} <- check_credo_diff(context.cwd, base) do
       report = build_report(context, tools, base)
@@ -32,6 +45,51 @@ defmodule Yoke.Workflow.Steps.Lint do
       )
 
       {:ok, Map.put(context, :lint_output, report)}
+    end
+  end
+
+  defp run_cure_lint(context, base, tools) do
+    cwd = context.cwd
+    runner_opts = [cwd: cwd] ++ Keyword.take(Map.get(context, :cure_opts, []), [:runner])
+
+    with {:ok, _} <- check_cure_fmt(runner_opts),
+         {:ok, check_out} <- check_cure_compiler(runner_opts),
+         {:ok, _} <- check_cure_verify(runner_opts) do
+      report = build_report(context, tools, base)
+      Store.write_artifact!(context.run_id, "lint_report.txt", report, cwd)
+
+      Store.append_transcript(
+        context.run_id,
+        :lint,
+        %{"base" => base, "tools" => tools, "cure_check" => check_out},
+        cwd
+      )
+
+      {:ok, Map.put(context, :lint_output, report)}
+    end
+  end
+
+  defp check_cure_fmt(opts) do
+    case Yoke.Cure.Compiler.fmt_check(".", opts) do
+      {:ok, out} ->
+        {:ok, out}
+
+      {:error, out} ->
+        {:error, "`cure fmt --check` failed -- run `cure fmt` and try again:\n#{out}"}
+    end
+  end
+
+  defp check_cure_compiler(opts) do
+    case Yoke.Cure.Compiler.check(".", opts) do
+      {:ok, out} -> {:ok, out}
+      {:error, out} -> {:error, "`cure check` reported errors:\n#{out}"}
+    end
+  end
+
+  defp check_cure_verify(opts) do
+    case Yoke.Cure.Compiler.verify(nil, opts) do
+      {:ok, out} -> {:ok, out}
+      {:error, out} -> {:error, "`cure verify --strict` failed:\n#{out}"}
     end
   end
 

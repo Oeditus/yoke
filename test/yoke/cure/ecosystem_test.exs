@@ -267,5 +267,72 @@ defmodule Yoke.Cure.EcosystemTest do
       layout = Yoke.Practices.detect_cure_layout(tmp)
       assert layout.proof_files == 1
     end
+
+    test "CurePlugins batches multi-file cure check, runs Trusted.* contract check, and tracks inline proofs/tips",
+         %{tmp: tmp} do
+      File.mkdir_p!(Path.join(tmp, "lib/trusted"))
+      File.write!(Path.join(tmp, "Cure.toml"), "[project]\nname = \"demo\"\n")
+      File.write!(Path.join(tmp, "lib/a.cure"), "mod A\n  fn f(x: Int) -> Int = x\n")
+
+      File.write!(
+        Path.join(tmp, "lib/trusted/file.cure"),
+        "mod Trusted.File\n  fn read(p: String) -> String = p\n"
+      )
+
+      test_pid = self()
+
+      runner = fn _bin, args, _cwd ->
+        send(test_pid, {:cure_cmd, args})
+        {"", 0}
+      end
+
+      {:ok, report} =
+        CurePlugins.run_on_diff(tmp,
+          changed_files: ["lib/a.cure", "lib/trusted/file.cure"],
+          plugins: ["cure_check", "cure_trust"],
+          runner: runner
+        )
+
+      refute report.skipped
+      assert_received {:cure_cmd, ["check", "lib/a.cure", "lib/trusted/file.cure"]}
+      assert_received {:cure_cmd, ["audit", "trust", "--check"]}
+      assert Map.has_key?(report.metrics, :inline_proofs)
+      assert Map.has_key?(report.metrics, :tips)
+      assert CurePlugins.format_for_prompt(report) =~ "inline_proofs="
+      assert CurePlugins.format_for_prompt(report) =~ "tips="
+    end
+
+    test "bundled cure workflow materializes cleanly and gates Steps.Lint on cure checks", %{
+      tmp: tmp
+    } do
+      assert "cure" in Yoke.Workflow.Definition.bundled_names()
+      assert {:ok, defn} = Yoke.Workflow.Definition.load("cure", tmp)
+      assert defn.name == "cure"
+      assert defn.rules_scope == "cure_workflow"
+      assert Enum.any?(defn.steps, &(&1["type"] == "lint" and &1["tools"] == "cure"))
+
+      File.write!(Path.join(tmp, "Cure.toml"), "[project]\nname = \"wf_demo\"\n")
+      run_id = Yoke.Workflow.Store.new_run_id("cure")
+      Yoke.Workflow.Store.init_run!(run_id, defn, tmp)
+
+      test_pid = self()
+
+      runner = fn _bin, args, _cwd ->
+        send(test_pid, {:wf_cure_cmd, args})
+        {"ok", 0}
+      end
+
+      ctx = %{
+        cwd: tmp,
+        run_id: run_id,
+        original_branch: "main",
+        cure_opts: [runner: runner]
+      }
+
+      assert {:ok, _updated_ctx} = Yoke.Workflow.Steps.Lint.run(ctx, %{"tools" => "cure"})
+      assert_received {:wf_cure_cmd, ["fmt", "--check", "."]}
+      assert_received {:wf_cure_cmd, ["check", "."]}
+      assert_received {:wf_cure_cmd, ["verify", "--strict"]}
+    end
   end
 end

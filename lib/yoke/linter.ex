@@ -118,6 +118,13 @@ defmodule Yoke.Linter do
         docs: "https://cure-lang.org"
       },
       %{
+        name: "cure_trust_check",
+        aliases: ["cure-trust-check"],
+        description:
+          "Cure `Trusted.*` contract & `.trust` snapshot check (`cure audit trust --check`)",
+        docs: "https://cure-lang.org"
+      },
+      %{
         name: "cure_verify",
         aliases: ["cure-verify"],
         description: "Cure strict artifact verification (`cure verify --strict`)",
@@ -127,6 +134,12 @@ defmodule Yoke.Linter do
         name: "cure_fix",
         aliases: ["cure-fix"],
         description: "Cure safe fixes preview (`cure fix --dry-run`)",
+        docs: "https://cure-lang.org"
+      },
+      %{
+        name: "cure_migrate_proofs",
+        aliases: ["cure-migrate-proofs"],
+        description: "Cure legacy proof migration preview (`cure migrate --proofs --dry-run`)",
         docs: "https://cure-lang.org"
       },
       %{
@@ -212,8 +225,10 @@ defmodule Yoke.Linter do
       t when t in ["cure_check", "cure-check"] -> "cure_check"
       t when t in ["cure_fmt", "cure-fmt"] -> "cure_fmt"
       t when t in ["cure_trust", "cure-trust"] -> "cure_trust"
+      t when t in ["cure_trust_check", "cure-trust-check"] -> "cure_trust_check"
       t when t in ["cure_verify", "cure-verify"] -> "cure_verify"
       t when t in ["cure_fix", "cure-fix"] -> "cure_fix"
+      t when t in ["cure_migrate_proofs", "cure-migrate-proofs"] -> "cure_migrate_proofs"
       "all" -> :all
       "help" -> :unknown
       "list" -> :unknown
@@ -319,6 +334,10 @@ defmodule Yoke.Linter do
     exec_cure_trust(rest, cwd)
   end
 
+  defp run_single_tool("cure_trust_check", _rest, cwd) do
+    Yoke.Cure.Compiler.audit_trust_check(cwd: cwd)
+  end
+
   defp run_single_tool("cure_verify", rest, cwd) do
     target = Enum.at(filter_target_args(rest), 0)
     Yoke.Cure.Compiler.verify(target, cwd: cwd)
@@ -326,6 +345,10 @@ defmodule Yoke.Linter do
 
   defp run_single_tool("cure_fix", _rest, cwd) do
     Yoke.Cure.Compiler.fix(cwd: cwd, dry_run: true)
+  end
+
+  defp run_single_tool("cure_migrate_proofs", _rest, cwd) do
+    Yoke.Cure.Compiler.migrate_proofs(cwd: cwd, dry_run: true)
   end
 
   defp run_single_tool(tool, rest, cwd) do
@@ -840,7 +863,7 @@ defmodule Yoke.Linter do
       • javac / mvn / checkstyle - Java compilation and style checks
       • cargo / clippy - Rust type-checking (`cargo check`) and linting (`cargo clippy`)
       • go (aliases: go_vet, golang) - Go static analysis (`go vet ./...`)
-      • cure / cure_ast / cure_check / cure_fmt / cure_trust / cure_verify / cure_fix - Cure MetaAST proof/pipe checks & compiler verification
+      • cure / cure_ast / cure_check / cure_fmt / cure_trust / cure_trust_check / cure_verify / cure_fix / cure_migrate_proofs - Cure MetaAST proof/pipe/tip checks & compiler verification
       • all - Run all tools sequentially
 
     Examples:

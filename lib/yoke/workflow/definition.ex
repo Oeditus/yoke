@@ -59,6 +59,24 @@ defmodule Yoke.Workflow.Definition do
         %{"type" => "lint", "tools" => "all"},
         %{"type" => "commit"}
       ]
+    },
+    "cure" => %{
+      "name" => "cure",
+      "description" =>
+        "Branch off main/master, summarize the task, propose a non-clashing split for parallel execution, then require companion proofs (in proofs/) + tests + docs, run Cure verification (cure fmt --check, cure check, cure audit trust, cure verify --strict), and create a comprehensive commit.",
+      "rules_scope" => "cure_workflow",
+      "base_branch_prefixes" => ["main", "master"],
+      "default_rules" => [
+        "Follow Cure v0.40.0 proof-first conventions: place companion proof modules in proofs/ (or inline `proof name : lhs == rhs`), use idiomatic sugar (`|>`, `_ + 1`, `^x` pins, grouped `use Std.{...}`, type-level infix operators), keep `Std.*` free of unproved assumptions (`assume`/`sorry`/`admit`), address compiler tips (`H001`-`H019`), and use `cure_eval` / `mcp_cure_*` / `cure` CLI instead of ad-hoc Python scripts."
+      ],
+      "steps" => [
+        %{"type" => "branch", "branch_prefix" => "yoke/cure"},
+        %{"type" => "task_description"},
+        %{"type" => "task_split"},
+        %{"type" => "tests_and_docs"},
+        %{"type" => "lint", "tools" => "cure"},
+        %{"type" => "commit"}
+      ]
     }
   }
 

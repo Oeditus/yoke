@@ -245,5 +245,25 @@ defmodule Yoke.Cure.ChecksTest do
         refute Enum.any?(post_findings, &(&1.rule == "cure.pipe.nested_calls"))
       end
     end
+
+    test "runs in-process Cure.Compiler.Tips (H001-H019) and respects enable_tips: false" do
+      if Yoke.Cure.Checks.Tips.available?() do
+        source = """
+        mod TipDemo
+          use Std.Io
+          use Std.List
+          fn neg(x: Int) -> Int = 0 - x
+        """
+
+        assert {:ok, findings} = Checks.check_source(source, file: "lib/tip_demo.cure")
+        tip_rules = findings |> Enum.filter(&(&1.category == :tip)) |> Enum.map(& &1.rule)
+        assert "cure.tip.H012" in tip_rules or "cure.tip.H019" in tip_rules
+
+        assert {:ok, disabled_findings} =
+                 Checks.check_source(source, file: "lib/tip_demo.cure", enable_tips: false)
+
+        assert Enum.filter(disabled_findings, &(&1.category == :tip)) == []
+      end
+    end
   end
 end

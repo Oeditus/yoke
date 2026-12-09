@@ -257,15 +257,20 @@ defmodule Yoke.Plugin.DefaultTools do
       %{
         name: "cure_eval",
         description:
-          "Type-check (`mode: \"check\"`, default, includes compiler tips `H001`–`H019`) or compile and execute (`mode: \"run\"`) a Cure code snippet in an isolated temporary `.cure` file using the `cure` compiler. Automatically enriches any `Eddd` compiler error with `cure explain`. Allowed by default.",
+          "Type-check (`mode: \"check\"`, default, includes compiler tips `H001`–`H019`), compile and execute (`mode: \"run\"`), or explain a Cure diagnostic/tip code (`mode: \"explain\"`, passing e.g. `\"E042\"` or `\"H001\"` in `code`) using the `cure` compiler. Automatically enriches any `Eddd` compiler error with `cure explain`. Allowed by default.",
         parameters: %{
           type: "object",
           properties: %{
-            code: %{type: "string", description: "Cure source snippet to check or run."},
+            code: %{
+              type: "string",
+              description:
+                "Cure source snippet to check/run, or a diagnostic/tip code (`Eddd` / `H001`–`H019`) when `mode: \"explain\"`."
+            },
             mode: %{
               type: "string",
-              enum: ["check", "run"],
-              description: "Execution mode: `check` (default, fast type/proof check) or `run`."
+              enum: ["check", "run", "explain"],
+              description:
+                "Execution mode: `check` (default, fast type/proof check), `run`, or `explain` (runs `cure explain <code>`)."
             },
             hints: %{
               type: "boolean",
@@ -543,7 +548,8 @@ defmodule Yoke.Plugin.DefaultTools do
          :ok <- validate_cure_write(path, content),
          :ok <- path |> Path.dirname() |> File.mkdir_p(),
          :ok <- File.write(path, content) do
-      {:ok, "Successfully wrote #{byte_size(content)} bytes to #{path}"}
+      base = "Successfully wrote #{byte_size(content)} bytes to #{path}"
+      {:ok, base <> maybe_auto_check_cure_write(path)}
     else
       {:error, reason} when is_binary(reason) -> {:error, reason}
       {:error, reason} -> {:error, "Failed to write file '#{path}': #{inspect(reason)}"}
@@ -558,7 +564,8 @@ defmodule Yoke.Plugin.DefaultTools do
 
           with :ok <- validate_cure_write(path, updated),
                :ok <- File.write(path, updated) do
-            {:ok, "Successfully replaced target text in #{path}"}
+            base = "Successfully replaced target text in #{path}"
+            {:ok, base <> maybe_auto_check_cure_write(path)}
           else
             {:error, reason} when is_binary(reason) -> {:error, reason}
             {:error, reason} -> {:error, "Failed to write to file '#{path}': #{inspect(reason)}"}
@@ -944,6 +951,10 @@ defmodule Yoke.Plugin.DefaultTools do
     {:ok, inspect(result, pretty: true)}
   rescue
     e -> {:error, "Evaluation exception: #{Exception.format(:error, e, __STACKTRACE__)}"}
+  end
+
+  def evaluate_cure(%{"code" => code, "mode" => "explain"}) when is_binary(code) do
+    Yoke.Cure.Compiler.explain(String.trim(code))
   end
 
   def evaluate_cure(%{"code" => code} = args) when is_binary(code) do
@@ -1435,5 +1446,51 @@ defmodule Yoke.Plugin.DefaultTools do
     end
   rescue
     _ -> :ok
+  end
+
+  @doc false
+  def maybe_auto_check_cure_write(path, opts \\ []) do
+    if Path.extname(path) == ".cure" do
+      cwd = Keyword.get_lazy(opts, :cwd, fn -> cure_project_root_for(path) end)
+      cfg = Yoke.Cure.Config.resolve(cwd, opts)
+
+      if cfg.auto_check_on_write and
+           (Keyword.has_key?(opts, :runner) or Yoke.Cure.Compiler.available?()) do
+        case Yoke.Cure.Compiler.check(path, Keyword.put(opts, :cwd, cwd)) do
+          {:ok, ""} ->
+            ""
+
+          {:ok, output} ->
+            "\n\n[cure check]\n" <> output
+
+          {:error, output} ->
+            "\n\n[cure check errors]\n" <> output
+        end
+      else
+        ""
+      end
+    else
+      ""
+    end
+  rescue
+    _ -> ""
+  end
+
+  defp cure_project_root_for(path) do
+    abs_dir = path |> Path.expand() |> Path.dirname()
+    find_cure_root_upwards(abs_dir) || File.cwd!()
+  end
+
+  defp find_cure_root_upwards(dir) do
+    cond do
+      Yoke.Cure.Compiler.has_manifest?(dir) or File.dir?(Path.join(dir, ".yoke")) ->
+        dir
+
+      Path.dirname(dir) == dir ->
+        nil
+
+      true ->
+        find_cure_root_upwards(Path.dirname(dir))
+    end
   end
 end

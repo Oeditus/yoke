@@ -217,6 +217,7 @@ defmodule Yoke.Cure.AST do
     initial = %{
       modules: [],
       proofs: [],
+      inline_proofs: 0,
       fsms: [],
       protocols: [],
       functions: [],
@@ -253,7 +254,14 @@ defmodule Yoke.Cure.AST do
       line: line_of(node)
     }
 
-    Map.update!(acc, :functions, &[entry | &1])
+    inline_proof? =
+      case Keyword.get(meta, :return_type) do
+        {:refinement_type, rmeta, _} -> Keyword.get(rmeta, :binder) == "_proof_x"
+        _ -> false
+      end
+
+    acc = Map.update!(acc, :functions, &[entry | &1])
+    if inline_proof?, do: Map.update!(acc, :inline_proofs, &(&1 + 1)), else: acc
   end
 
   defp accumulate_summary({:function_call, meta, _args}, acc) do

@@ -16,6 +16,7 @@ defmodule Yoke.Cure.Compiler do
 
   @error_code_regex ~r/\b(E\d{3,4})\b/
   @tip_code_regex ~r/\b(H\d{3})\b/
+  @proof_hole_regex ~r/(?:\?[a-zA-Z_][a-zA-Z0-9_]*|\bunsolved goal\b|\bopen goal\b|\bproof hole\b|\btactic failed\b|\bproof failed\b)/i
   @max_explained_codes 3
   @ignored_dirs MapSet.new(~w(_build deps node_modules .git .yoke tmp target dist build))
 
@@ -209,33 +210,47 @@ defmodule Yoke.Cure.Compiler do
 
   @doc """
   Appends `cure explain <Eddd>` explanations to compiler output when Cure error
-  codes are present and `auto_explain_errors` is enabled.
+  codes are present and `auto_explain_errors` is enabled, plus a proof-assistant
+  hint directing the agent to `mcp_cure_get_proof_state` / `mcp_cure_try_tactic`
+  when proof holes or tactic failures appear in the diagnostic output.
   """
   @spec enrich_with_explanations(String.t(), keyword()) :: String.t()
   def enrich_with_explanations(output, opts \\ []) when is_binary(output) do
     cwd = Keyword.get(opts, :cwd, ".")
     cfg = Config.resolve(cwd, opts)
 
-    if cfg.auto_explain_errors do
-      codes = output |> extract_error_codes() |> Enum.take(@max_explained_codes)
+    enriched =
+      if cfg.auto_explain_errors do
+        codes = output |> extract_error_codes() |> Enum.take(@max_explained_codes)
 
-      explanations =
-        codes
-        |> Enum.flat_map(fn code ->
-          case explain(code, opts) do
-            {:ok, text} when text != "" -> ["[#{code}]\n#{String.trim(text)}"]
-            _ -> []
-          end
-        end)
+        explanations =
+          codes
+          |> Enum.flat_map(fn code ->
+            case explain(code, opts) do
+              {:ok, text} when text != "" -> ["[#{code}]\n#{String.trim(text)}"]
+              _ -> []
+            end
+          end)
 
-      case explanations do
-        [] ->
-          output
+        case explanations do
+          [] ->
+            output
 
-        blocks ->
-          String.trim_trailing(output) <>
-            "\n\n=== Cure Error Explanations ===\n" <> Enum.join(blocks, "\n\n")
+          blocks ->
+            String.trim_trailing(output) <>
+              "\n\n=== Cure Error Explanations ===\n" <> Enum.join(blocks, "\n\n")
+        end
+      else
+        output
       end
+
+    maybe_append_proof_assistant_hint(enriched)
+  end
+
+  defp maybe_append_proof_assistant_hint(output) do
+    if Regex.match?(@proof_hole_regex, output) do
+      String.trim_trailing(output) <>
+        "\n\n[Tip: Use `mcp_cure_get_proof_state` to inspect open goals/hypotheses and `mcp_cure_try_tactic` to test candidate tactics interactively.]"
     else
       output
     end

@@ -203,4 +203,100 @@ defmodule Yoke.Cure.CompilerAndLintTest do
       assert output == Path.expand(script_path)
     end
   end
+
+  describe "auto_check_on_write and Cure mechanical linter fixes" do
+    test "maybe_auto_check_cure_write appends cure check tips/errors when enabled", %{tmp: tmp} do
+      cure_file = Path.join(tmp, "lib/sample.cure")
+      File.mkdir_p!(Path.dirname(cure_file))
+      File.write!(cure_file, "mod Sample\n  fn id(x: Int) -> Int = x\n")
+
+      # Disabled by default -> returns empty string
+      assert "" == Yoke.Plugin.DefaultTools.maybe_auto_check_cure_write(cure_file, cwd: tmp)
+
+      # Enabled with tips output -> appends [cure check]
+      ok_runner = fn _bin, ["check", ^cure_file], _cwd ->
+        {"lib/sample.cure:2:2 [H002] Use |>", 0}
+      end
+
+      assert result =
+               Yoke.Plugin.DefaultTools.maybe_auto_check_cure_write(cure_file,
+                 cwd: tmp,
+                 auto_check_on_write: true,
+                 runner: ok_runner
+               )
+
+      assert result =~ "[cure check]"
+      assert result =~ "[H002]"
+
+      # Enabled with error output -> appends [cure check errors]
+      err_runner = fn _bin, ["check", ^cure_file], _cwd ->
+        {"lib/sample.cure:2:2 [E001] Type mismatch", 1}
+      end
+
+      assert err_result =
+               Yoke.Plugin.DefaultTools.maybe_auto_check_cure_write(cure_file,
+                 cwd: tmp,
+                 auto_check_on_write: true,
+                 auto_explain_errors: false,
+                 runner: err_runner
+               )
+
+      assert err_result =~ "[cure check errors]"
+      assert err_result =~ "[E001]"
+    end
+
+    test "Linter.Parser parses bare cure fmt paths and Linter.Fixer mechanically fixes nested pipes",
+         %{tmp: tmp} do
+      [fmt_finding] = Yoke.Linter.Parser.parse("lib/sample.cure\n", "cure_fmt")
+      assert fmt_finding.file == "lib/sample.cure"
+      assert fmt_finding.check == "Cure.Format"
+      assert fmt_finding.tool == "cure_fmt"
+
+      if Yoke.Cure.AST.available?() do
+        file = Path.join(tmp, "lib/pipe_fix.cure")
+        File.mkdir_p!(Path.dirname(file))
+
+        File.write!(
+          file,
+          """
+          mod PipeFix
+            fn inc(x: Int) -> Int = x + 1
+            fn bad(x: Int) -> Int = inc(inc(x))
+          """
+        )
+
+        finding = %Yoke.Linter.Parser.Finding{
+          file: "lib/pipe_fix.cure",
+          line: 3,
+          column: 27,
+          check: "cure.pipe.nested_calls",
+          message: "Use |>",
+          tool: "cure_ast"
+        }
+
+        assert {:ok, patch} = Yoke.Linter.Fixer.propose_fix(finding, tmp)
+        assert patch.fix_type == :mechanical
+        assert patch.replacement_text =~ "x |> inc() |> inc()"
+      end
+    end
+
+    test "Compiler appends proof-assistant nudge on proof holes and Linter exposes cure_trust_check / cure_migrate_proofs" do
+      enriched =
+        Compiler.enrich_with_explanations("lib/p.cure:4:2: unsolved goal ?rhs",
+          auto_explain_errors: false
+        )
+
+      assert enriched =~ "mcp_cure_get_proof_state"
+      assert enriched =~ "mcp_cure_try_tactic"
+
+      tool_names = Enum.map(Yoke.Linter.list_tools(), & &1.name)
+      assert "cure_trust_check" in tool_names
+      assert "cure_migrate_proofs" in tool_names
+
+      cure_eval_tool =
+        Enum.find(Yoke.Plugin.DefaultTools.tools(), &(&1.name == "cure_eval"))
+
+      assert "explain" in cure_eval_tool.parameters.properties.mode.enum
+    end
+  end
 end

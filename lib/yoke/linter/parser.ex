@@ -107,6 +107,24 @@ defmodule Yoke.Linter.Parser do
           }
         ]
 
+      # cure fmt --check style: "lib/foo.cure"
+      match =
+          Regex.named_captures(
+            ~r/^(?:Would format|\*|\-)?\s*(?<file>[a-zA-Z0-9_\/\.\-]+\.cure)$/,
+            trimmed
+          ) ->
+        [
+          %Finding{
+            file: match["file"],
+            line: 1,
+            column: 1,
+            check: "Cure.Format",
+            message: "File needs formatting with cure fmt",
+            tool: "cure_fmt",
+            raw: trimmed
+          }
+        ]
+
       # mix format style: "  lib/foo.ex" or "lib/foo.ex"
       match =
           Regex.named_captures(

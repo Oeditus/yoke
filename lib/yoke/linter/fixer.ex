@@ -4,6 +4,8 @@ defmodule Yoke.Linter.Fixer do
   1. Fast, deterministic mechanical fixes for formatting, whitespace, and simple AST rules.
   2. LLM-assisted diff generation for non-trivial static analysis warnings.
   """
+  alias Yoke.Cure.Checks.Pipes
+  alias Yoke.Cure.Compiler
   alias Yoke.Linter.Parser.Finding
 
   defmodule ProposedPatch do
@@ -87,6 +89,37 @@ defmodule Yoke.Linter.Fixer do
 
   # --- Mechanical Fixes ---
 
+  defp try_mechanical_fix(%Finding{check: check} = finding, full_path, content)
+       when check in ["cure.pipe.nested_calls", "H002"] do
+    case Pipes.rewrite_pipes(content) do
+      {:ok, rewritten, count} when count > 0 and rewritten != content ->
+        diff = build_simple_diff(finding.file, content, rewritten)
+
+        {:ok,
+         %ProposedPatch{
+           finding: finding,
+           file: full_path,
+           start_line: 1,
+           end_line: :all,
+           original_text: content,
+           replacement_text: rewritten,
+           diff: diff,
+           fix_type: :mechanical
+         }}
+
+      _ ->
+        :no_mechanical_fix
+    end
+  end
+
+  defp try_mechanical_fix(%Finding{check: "Cure.Format"} = finding, full_path, content) do
+    format_cure_mechanically(finding, full_path, content)
+  end
+
+  defp try_mechanical_fix(%Finding{tool: "cure_fmt"} = finding, full_path, content) do
+    format_cure_mechanically(finding, full_path, content)
+  end
+
   defp try_mechanical_fix(%Finding{check: "Mix.Format"} = finding, full_path, content) do
     formatted =
       try do
@@ -117,6 +150,9 @@ defmodule Yoke.Linter.Fixer do
   defp try_mechanical_fix(%Finding{message: msg} = finding, full_path, content)
        when is_binary(msg) do
     cond do
+      String.contains?(msg, "cure fmt") ->
+        format_cure_mechanically(finding, full_path, content)
+
       String.contains?(msg, "formatting") or String.contains?(msg, "mix format") ->
         try_mechanical_fix(%Finding{finding | check: "Mix.Format"}, full_path, content)
 
@@ -149,6 +185,44 @@ defmodule Yoke.Linter.Fixer do
   end
 
   defp try_mechanical_fix(_finding, _full_path, _content), do: :no_mechanical_fix
+
+  defp format_cure_mechanically(finding, full_path, content) do
+    if Compiler.available?() do
+      tmp_path =
+        Path.join(
+          System.tmp_dir!(),
+          "yoke_fmt_#{System.unique_integer([:positive])}.cure"
+        )
+
+      try do
+        with :ok <- File.write(tmp_path, content),
+             {:ok, _} <-
+               Compiler.run_cure(["fmt", tmp_path], cwd: Path.dirname(tmp_path)),
+             {:ok, formatted} <- File.read(tmp_path),
+             true <- formatted != content do
+          diff = build_simple_diff(finding.file, content, formatted)
+
+          {:ok,
+           %ProposedPatch{
+             finding: finding,
+             file: full_path,
+             start_line: 1,
+             end_line: :all,
+             original_text: content,
+             replacement_text: formatted,
+             diff: diff,
+             fix_type: :mechanical
+           }}
+        else
+          _ -> :no_mechanical_fix
+        end
+      after
+        File.rm(tmp_path)
+      end
+    else
+      :no_mechanical_fix
+    end
+  end
 
   # --- LLM Fixes ---
 

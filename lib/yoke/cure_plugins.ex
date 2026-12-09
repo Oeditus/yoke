@@ -13,7 +13,7 @@ defmodule Yoke.CurePlugins do
 
   alias Yoke.Config
   alias Yoke.Cure.{AST, Checks, Compiler}
-  alias Yoke.Cure.Checks.Finding
+  alias Yoke.Cure.Checks.{Finding, Tips}
 
   @plugins ~w(cure_ast cure_check cure_fmt cure_trust)
   @max_findings_in_prompt 25
@@ -80,10 +80,12 @@ defmodule Yoke.CurePlugins do
       files: length(full_paths),
       modules: 0,
       proofs: 0,
+      inline_proofs: 0,
       fsms: 0,
       functions: 0,
       proof_chains: 0,
-      pipe_calls: 0
+      pipe_calls: 0,
+      tips: 0
     }
 
     acc =
@@ -91,15 +93,18 @@ defmodule Yoke.CurePlugins do
         case AST.parse_file(path) do
           {:ok, ast} ->
             s = AST.summarize(ast)
+            tip_count = length(Tips.check(ast, file: path))
 
             %{
               stats
               | modules: stats.modules + length(s.modules),
                 proofs: stats.proofs + length(s.proofs),
+                inline_proofs: stats.inline_proofs + Map.get(s, :inline_proofs, 0),
                 fsms: stats.fsms + length(s.fsms),
                 functions: stats.functions + length(s.functions),
                 proof_chains: stats.proof_chains + s.proof_chains,
-                pipe_calls: stats.pipe_calls + s.pipe_calls
+                pipe_calls: stats.pipe_calls + s.pipe_calls,
+                tips: stats.tips + tip_count
             }
 
           _ ->
@@ -107,9 +112,11 @@ defmodule Yoke.CurePlugins do
         end
       end)
 
+    total_proofs = acc.proofs + acc.inline_proofs
+
     ratio =
       if acc.modules > 0 do
-        Float.round(acc.proofs / acc.modules, 2)
+        Float.round(total_proofs / acc.modules, 2)
       else
         0.0
       end
@@ -123,10 +130,14 @@ defmodule Yoke.CurePlugins do
   def format_for_prompt(%{skipped: true}), do: ""
 
   def format_for_prompt(%{results: results, metrics: metrics, files: files}) do
+    inline_proofs = Map.get(metrics, :inline_proofs, 0)
+    tips = Map.get(metrics, :tips, 0)
+
     metrics_line =
       "Proof metrics (#{length(files)} changed file(s)): " <>
-        "modules=#{metrics.modules}, proofs=#{metrics.proofs} (ratio #{metrics.proof_to_module_ratio}), " <>
-        "proof_chains=#{metrics.proof_chains}, fsms=#{metrics.fsms}, pipes=#{metrics.pipe_calls}."
+        "modules=#{metrics.modules}, proofs=#{metrics.proofs}, inline_proofs=#{inline_proofs} " <>
+        "(ratio #{metrics.proof_to_module_ratio}), proof_chains=#{metrics.proof_chains}, " <>
+        "fsms=#{metrics.fsms}, pipes=#{metrics.pipe_calls}, tips=#{tips}."
 
     sections =
       Enum.map_join(results, "\n\n", fn r ->
@@ -150,8 +161,11 @@ defmodule Yoke.CurePlugins do
 
   def format_summary(%{results: results, metrics: metrics}) do
     statuses = Enum.map_join(results, ", ", fn r -> "#{r.plugin}: #{r.status}" end)
+    total_proofs = metrics.proofs + Map.get(metrics, :inline_proofs, 0)
+    tips = Map.get(metrics, :tips, 0)
+    tips_part = if tips > 0, do: ", #{tips} tip(s)", else: ""
 
-    "Cure plugins (#{statuses}) • Proofs: #{metrics.proofs}/#{metrics.modules} modules, #{metrics.proof_chains} proof chain(s)"
+    "Cure plugins (#{statuses}) • Proofs: #{total_proofs}/#{metrics.modules} modules, #{metrics.proof_chains} proof chain(s)#{tips_part}"
   end
 
   def format_summary(_), do: nil
@@ -207,9 +221,17 @@ defmodule Yoke.CurePlugins do
   end
 
   defp run_plugin("cure_check", rel_files, _full_paths, cwd, opts) do
-    run_per_file_cli("cure_check", rel_files, fn file ->
-      Compiler.check(file, Keyword.put(opts, :cwd, cwd))
-    end)
+    case Compiler.check(rel_files, Keyword.put(opts, :cwd, cwd)) do
+      {:ok, output} ->
+        if Compiler.extract_tip_codes(output) != [] do
+          %{plugin: "cure_check", status: :ok, output: output}
+        else
+          %{plugin: "cure_check", status: :ok, output: ""}
+        end
+
+      {:error, msg} ->
+        %{plugin: "cure_check", status: :findings, output: msg}
+    end
   end
 
   defp run_plugin("cure_fmt", rel_files, _full_paths, cwd, opts) do
@@ -218,7 +240,7 @@ defmodule Yoke.CurePlugins do
     end)
   end
 
-  defp run_plugin("cure_trust", _rel_files, full_paths, cwd, opts) do
+  defp run_plugin("cure_trust", rel_files, full_paths, cwd, opts) do
     modules =
       full_paths
       |> Enum.flat_map(fn path ->
@@ -229,12 +251,37 @@ defmodule Yoke.CurePlugins do
       end)
       |> Enum.uniq()
 
-    if modules == [] do
-      %{plugin: "cure_trust", status: :ok, output: ""}
+    trusted_touched? =
+      Enum.any?(modules, &String.starts_with?(&1, "Trusted.")) or
+        Enum.any?(rel_files, fn p ->
+          down = String.downcase(p)
+          String.contains?(down, "/trusted/") or String.starts_with?(down, "trusted/")
+        end)
+
+    module_result =
+      if modules == [] do
+        %{plugin: "cure_trust", status: :ok, output: ""}
+      else
+        run_per_file_cli("cure_trust", modules, fn mod ->
+          Compiler.audit_trust(mod, Keyword.put(opts, :cwd, cwd))
+        end)
+      end
+
+    if trusted_touched? do
+      case Compiler.audit_trust_check(Keyword.put(opts, :cwd, cwd)) do
+        {:ok, _out} ->
+          module_result
+
+        {:error, msg} ->
+          combined =
+            [module_result.output, "[Trusted.* contract] #{msg}"]
+            |> Enum.reject(&(&1 == ""))
+            |> Enum.join("\n")
+
+          %{plugin: "cure_trust", status: :findings, output: combined}
+      end
     else
-      run_per_file_cli("cure_trust", modules, fn mod ->
-        Compiler.audit_trust(mod, Keyword.put(opts, :cwd, cwd))
-      end)
+      module_result
     end
   end
 
