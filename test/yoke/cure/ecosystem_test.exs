@@ -7,6 +7,7 @@ defmodule Yoke.Cure.EcosystemTest do
   alias Yoke.CurePlugins
   alias Yoke.MCP.ServerManager
   alias Yoke.Plugin.DefaultTools
+  alias Yoke.Workflow.Steps.Lint, as: WorkflowLint
 
   setup do
     tmp =
@@ -329,7 +330,7 @@ defmodule Yoke.Cure.EcosystemTest do
         cure_opts: [runner: runner]
       }
 
-      assert {:ok, _updated_ctx} = Yoke.Workflow.Steps.Lint.run(ctx, %{"tools" => "cure"})
+      assert {:ok, _updated_ctx} = WorkflowLint.run(ctx, %{"tools" => "cure"})
       assert_received {:wf_cure_cmd, ["fmt", "--check", "."]}
       assert_received {:wf_cure_cmd, ["check", "."]}
       assert_received {:wf_cure_cmd, ["verify", "--strict"]}

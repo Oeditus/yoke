@@ -3,7 +3,7 @@ defmodule Yoke.Cure.ChecksTest do
 
   alias Yoke.Cure.AST
   alias Yoke.Cure.Checks
-  alias Yoke.Cure.Checks.{Pipes, Proofs}
+  alias Yoke.Cure.Checks.{Pipes, Proofs, Tips}
   alias Yoke.Cure.Config
 
   setup do
@@ -247,7 +247,7 @@ defmodule Yoke.Cure.ChecksTest do
     end
 
     test "runs in-process Cure.Compiler.Tips (H001-H019) and respects enable_tips: false" do
-      if Yoke.Cure.Checks.Tips.available?() do
+      if Tips.available?() do
         source = """
         mod TipDemo
           use Std.Io
