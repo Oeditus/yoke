@@ -150,7 +150,17 @@ defmodule Yoke.Brain.AgentLoop do
           loop
 
         :ok ->
-          detect_python_churn(full_sequence, Keyword.get(opts, :python_churn_threshold, 3))
+          with :ok <-
+                 detect_python_churn(
+                   full_sequence,
+                   Keyword.get(opts, :python_churn_threshold, 3)
+                 ) do
+            detect_eval_churn(
+              full_sequence,
+              Keyword.get(opts, :numbered_eval_churn_threshold, 3),
+              Keyword.get(opts, :eval_churn_threshold, 5)
+            )
+          end
       end
     end
   end
@@ -577,6 +587,141 @@ defmodule Yoke.Brain.AgentLoop do
     base = Path.basename(path, ".py")
     stem = Regex.replace(~r/[_\-]?\d+$/, base, "")
     Path.join(dir, stem)
+  end
+
+  # ---------------------------------------------------------------------
+  # Eval / scratch-probe churn detection (`cure_eval`, `elixir_eval`, etc.)
+  # ---------------------------------------------------------------------
+
+  @eval_probe_tools ~w(
+    cure_eval
+    elixir_eval
+    mcp_cure_parse_cure
+    mcp_cure_type_check_cure
+    mcp_cure_validate_syntax
+    mcp_cure_compile_cure
+  )
+
+  @eval_module_regex ~r/\b(?:mod|defmodule)\s+([A-Z][A-Za-z0-9_.]*)/
+
+  # Catches two forms of eval-probe thrashing that slip past exact-argument
+  # cycle detection because the model tweaks the snippet or bumps a module
+  # counter on every attempt (`mod Probe6` -> `mod Probe7` -> `mod Probe8`...):
+  #
+  # 1. Numbered-module churn (`numbered_threshold`, default 3): a trailing run
+  #    of eval calls whose module declarations share the same stem once
+  #    trailing digits are stripped (`Probe6`, `Probe7`, `Probe8` -> `Probe`)
+  #    with at least `numbered_threshold` distinct module names.
+  # 2. General consecutive eval churn (`consecutive_threshold`, default 5):
+  #    repeated trial-and-error snippet evaluations without any intervening
+  #    file read/edit, doc lookup, or `cure_eval(mode: "explain")`.
+  defp detect_eval_churn(sequence, numbered_threshold, consecutive_threshold)
+       when is_integer(numbered_threshold) and numbered_threshold >= 2 and
+              is_integer(consecutive_threshold) and consecutive_threshold >= 2 do
+    trailing =
+      sequence
+      |> Enum.reverse()
+      |> Enum.reduce_while([], fn step, acc ->
+        case extract_eval_probe_step(step) do
+          {:ok, info} -> {:cont, [info | acc]}
+          :error -> {:halt, acc}
+        end
+      end)
+      |> Enum.reverse()
+
+    case trailing do
+      [] ->
+        :ok
+
+      [latest | _] = probes ->
+        cond do
+          numbered_eval_churn?(probes, numbered_threshold) ->
+            count = numbered_stem_run_length(probes)
+
+            {:loop,
+             %{
+               period: 1,
+               count: count,
+               cycle: [List.last(sequence)],
+               waiting?: false,
+               eval_churn?: true,
+               eval_tool: latest.tool
+             }}
+
+          length(probes) >= consecutive_threshold ->
+            {:loop,
+             %{
+               period: 1,
+               count: length(probes),
+               cycle: [List.last(sequence)],
+               waiting?: false,
+               eval_churn?: true,
+               eval_tool: latest.tool
+             }}
+
+          true ->
+            :ok
+        end
+    end
+  end
+
+  defp detect_eval_churn(_sequence, _numbered_threshold, _consecutive_threshold), do: :ok
+
+  defp extract_eval_probe_step(step) when is_list(step) and step != [] do
+    extracted = Enum.map(step, &extract_eval_probe_call/1)
+
+    if Enum.all?(extracted, &match?({:ok, _}, &1)) do
+      {:ok, first} = List.last(extracted)
+      {:ok, first}
+    else
+      :error
+    end
+  end
+
+  defp extract_eval_probe_step(_), do: :error
+
+  defp extract_eval_probe_call({name, args})
+       when name in @eval_probe_tools and is_map(args) do
+    mode = Map.get(args, "mode")
+    code = Map.get(args, "code") || Map.get(args, "source")
+
+    if is_binary(code) and not (name == "cure_eval" and mode == "explain") do
+      module_name = extract_eval_module_name(code)
+      stem = if module_name, do: normalize_numbered_module_stem(module_name), else: nil
+      {:ok, %{tool: name, module_name: module_name, stem: stem}}
+    else
+      :error
+    end
+  end
+
+  defp extract_eval_probe_call(_), do: :error
+
+  defp extract_eval_module_name(code) do
+    case Regex.run(@eval_module_regex, code) do
+      [_, mod_name] -> mod_name
+      _ -> nil
+    end
+  end
+
+  defp normalize_numbered_module_stem(mod_name) do
+    Regex.replace(~r/[_\-]?\d+$/, mod_name, "")
+  end
+
+  defp numbered_eval_churn?([%{stem: nil} | _], _threshold), do: false
+
+  defp numbered_eval_churn?([%{stem: stem} | _] = probes, threshold) do
+    same_stem = Enum.take_while(probes, &(&1.stem == stem))
+
+    same_stem
+    |> Enum.map(& &1.module_name)
+    |> Enum.uniq()
+    |> length() >= threshold
+  end
+
+  defp numbered_stem_run_length([%{stem: stem} | _] = probes) do
+    probes
+    |> Enum.take_while(&(&1.stem == stem))
+    |> length()
   end
 
   defp system_notice?(content) when is_binary(content) do

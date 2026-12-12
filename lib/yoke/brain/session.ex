@@ -2687,6 +2687,21 @@ defmodule Yoke.Brain.Session do
       "`cure`, `elixir_eval`, `mix`) directly instead.\n\n"
   end
 
+  defp loop_guidance(%{eval_churn?: true, eval_tool: tool}) when is_binary(tool) do
+    if tool == "cure_eval" or String.starts_with?(tool, "mcp_cure_") do
+      "This cycle is repeatedly probing snippets with `#{tool}` (trial-and-error or numbered " <>
+        "scratch modules like `Probe1`, `Probe2`, ...). STOP guessing via repeated eval probes. " <>
+        "Instead, inspect the compiler diagnostic or syntax rules using `cure_eval` with " <>
+        "`mode: \"explain\"`, `mcp_cure_get_syntax_help`, `mcp_cure_get_stdlib_docs`, or read " <>
+        "existing project `.cure` files/tests to verify the exact API and syntax before trying again.\n\n"
+    else
+      "This cycle is repeatedly probing snippets with `#{tool}` (trial-and-error or numbered " <>
+        "scratch modules). STOP guessing via repeated eval probes. Inspect existing workspace " <>
+        "files, documentation, or error diagnostics directly, or change your approach before " <>
+        "running another evaluation.\n\n"
+    end
+  end
+
   defp loop_guidance(_loop_info), do: ""
 
   defp handle_unyielding_loop(%{review_context: _} = state, depth, _loop_info) do

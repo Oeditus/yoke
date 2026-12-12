@@ -709,6 +709,161 @@ defmodule Yoke.Brain.AgentLoopTest do
     end
   end
 
+  describe "Eval / scratch-probe churn detection" do
+    test "detects numbered Cure probe modules (Probe6 -> Probe7 -> Probe8) on the 3rd probe" do
+      snippet = fn n ->
+        "mod Probe#{n}\n  use Std.{Io, String, List, Char}\n  fn shape(line: String) -> Int = #{n}"
+      end
+
+      messages = [
+        %{"role" => "user", "content" => "Implement parser"},
+        assistant_call("cure_eval", %{"code" => snippet.(6)}),
+        assistant_call("cure_eval", %{"code" => snippet.(7)})
+      ]
+
+      next_call = %{id: "c3", name: "cure_eval", arguments: %{"code" => snippet.(8)}}
+
+      assert {:loop,
+              %{
+                period: 1,
+                count: 3,
+                waiting?: false,
+                eval_churn?: true,
+                eval_tool: "cure_eval"
+              }} = AgentLoop.detect_tool_loop(messages, [next_call])
+    end
+
+    test "detects numbered probe churn even when preceded by a differently-named module" do
+      messages = [
+        %{"role" => "user", "content" => "Implement parser"},
+        assistant_call("cure_eval", %{"code" => "mod Intro\n  fn a() -> Int = 1"}),
+        assistant_call("cure_eval", %{"code" => "mod Probe6\n  fn a() -> Int = 1"}),
+        assistant_call("cure_eval", %{"code" => "mod Probe7\n  fn a() -> Int = 2"})
+      ]
+
+      next_call = %{
+        id: "c4",
+        name: "cure_eval",
+        arguments: %{"code" => "mod Probe8\n  fn a() -> Int = 3"}
+      }
+
+      assert {:loop, %{period: 1, count: 3, eval_churn?: true, eval_tool: "cure_eval"}} =
+               AgentLoop.detect_tool_loop(messages, [next_call])
+    end
+
+    test "detects numbered Elixir defmodule probe churn" do
+      messages = [
+        %{"role" => "user", "content" => "Test macro"},
+        assistant_call("elixir_eval", %{"code" => "defmodule Scratch1 do def f, do: 1 end"}),
+        assistant_call("elixir_eval", %{"code" => "defmodule Scratch2 do def f, do: 2 end"})
+      ]
+
+      next_call = %{
+        id: "c3",
+        name: "elixir_eval",
+        arguments: %{"code" => "defmodule Scratch3 do def f, do: 3 end"}
+      }
+
+      assert {:loop, %{period: 1, count: 3, eval_churn?: true, eval_tool: "elixir_eval"}} =
+               AgentLoop.detect_tool_loop(messages, [next_call])
+    end
+
+    test "detects general consecutive eval churn on the 5th trial-and-error call" do
+      messages = [
+        %{"role" => "user", "content" => "Experiment"},
+        assistant_call("cure_eval", %{"code" => "mod A\n  fn f() = 1"}),
+        assistant_call("cure_eval", %{"code" => "mod B\n  fn f() = 2"}),
+        assistant_call("cure_eval", %{"code" => "mod C\n  fn f() = 3"})
+      ]
+
+      fourth = %{id: "c4", name: "cure_eval", arguments: %{"code" => "mod D\n  fn f() = 4"}}
+      assert :ok == AgentLoop.detect_tool_loop(messages, [fourth])
+
+      messages_with_fourth =
+        messages ++ [assistant_call("cure_eval", %{"code" => "mod D\n  fn f() = 4"})]
+
+      fifth = %{id: "c5", name: "cure_eval", arguments: %{"code" => "mod E\n  fn f() = 5"}}
+
+      assert {:loop, %{period: 1, count: 5, eval_churn?: true, eval_tool: "cure_eval"}} =
+               AgentLoop.detect_tool_loop(messages_with_fourth, [fifth])
+    end
+
+    test "does not false-positive on normal check->run workflows or explain lookups" do
+      messages = [
+        %{"role" => "user", "content" => "Verify snippet"},
+        assistant_call("cure_eval", %{"code" => "mod Probe1\n  fn f() = 1", "mode" => "check"}),
+        assistant_call("cure_eval", %{"code" => "mod Probe1\n  fn f() = 1", "mode" => "run"})
+      ]
+
+      next_check = %{
+        id: "c3",
+        name: "cure_eval",
+        arguments: %{"code" => "mod Probe2\n  fn f() = 2", "mode" => "check"}
+      }
+
+      assert :ok == AgentLoop.detect_tool_loop(messages, [next_check])
+
+      explain_messages = [
+        %{"role" => "user", "content" => "Explain diagnostics"},
+        assistant_call("cure_eval", %{"code" => "E001", "mode" => "explain"}),
+        assistant_call("cure_eval", %{"code" => "E002", "mode" => "explain"}),
+        assistant_call("cure_eval", %{"code" => "E003", "mode" => "explain"}),
+        assistant_call("cure_eval", %{"code" => "E004", "mode" => "explain"})
+      ]
+
+      explain_fifth = %{
+        id: "e5",
+        name: "cure_eval",
+        arguments: %{"code" => "E005", "mode" => "explain"}
+      }
+
+      assert :ok == AgentLoop.detect_tool_loop(explain_messages, [explain_fifth])
+    end
+
+    test "resets eval churn run when an intervening non-eval tool makes progress" do
+      messages = [
+        %{"role" => "user", "content" => "Fix Cure module"},
+        assistant_call("cure_eval", %{"code" => "mod Probe6\n  fn f() = 1"}),
+        assistant_call("cure_eval", %{"code" => "mod Probe7\n  fn f() = 2"}),
+        assistant_call("read_file", %{"path" => "lib/parser.cure"})
+      ]
+
+      next_call = %{
+        id: "c4",
+        name: "cure_eval",
+        arguments: %{"code" => "mod Probe8\n  fn f() = 3"}
+      }
+
+      assert :ok == AgentLoop.detect_tool_loop(messages, [next_call])
+    end
+
+    test "continues detecting eval churn after a loop warning so escalation can trigger" do
+      warning = %{
+        "role" => "user",
+        "content" => "SYSTEM NOTICE: Repetitive tool loop detected (period 1, repeated 3 times)"
+      }
+
+      messages = [
+        %{"role" => "user", "content" => "Implement parser"},
+        assistant_call("cure_eval", %{"code" => "mod Probe6\n  fn f() = 1"}),
+        assistant_call("cure_eval", %{"code" => "mod Probe7\n  fn f() = 2"}),
+        assistant_call("cure_eval", %{"code" => "mod Probe8\n  fn f() = 3"}),
+        warning
+      ]
+
+      ignored_warning_call = %{
+        id: "c4",
+        name: "cure_eval",
+        arguments: %{"code" => "mod Probe9\n  fn f() = 4"}
+      }
+
+      assert AgentLoop.loop_warning_pending?(messages)
+
+      assert {:loop, %{period: 1, count: 4, eval_churn?: true, eval_tool: "cure_eval"}} =
+               AgentLoop.detect_tool_loop(messages, [ignored_warning_call])
+    end
+  end
+
   defp assistant_call(name, args) do
     %{
       "role" => "assistant",
