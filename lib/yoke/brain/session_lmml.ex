@@ -223,11 +223,81 @@ defmodule Yoke.Brain.SessionLmml do
 
   def decode(_), do: {:error, "Cannot decode: expected a narrative binary or Lmml.Bundle."}
 
+  # Line-oriented embed extraction -- no regex, no backtracking.
+  #
+  # The original implementation used
+  # `~r/@@@([^\r\n]+)[\r\n]+([\s\S]*?)[\r\n]+@@@/`. On a real session file
+  # (30 MB, 259k lines, ~5.2k `@@@` delimiters, one 760 KB single-line
+  # `@@@compacted_context.json` embed) that pattern's backtracking search
+  # exceeds PCRE's `:match_limit`, so `Regex.scan/3` returns
+  # `{:error, %SystemLimitError{}}` instead of a match list.
+  #
+  # The decoder matched only the success shape, so the error tuple fell through
+  # to a `CaseClauseError` -- raised inside `GenServer.init/1`, which took the
+  # whole REPL down on startup.
+  #
+  # Anchoring the pattern (`^@@@ ... ^@@@$` with `:multiline`) fixes the
+  # unbounded name scan and survives the 760 KB line, but it is still O(file x
+  # delimiters) and still hits the limit on a file this size. Measured: the
+  # anchored pattern succeeds on the long line alone and on the first 5k lines,
+  # and still fails on the whole file.
+  #
+  # So the scan is linear instead. The format is line-structured by
+  # construction: a delimiter is a line that is exactly `@@@`, and an embed
+  # opens with a line beginning `@@@<name>`. One pass over the lines cannot
+  # backtrack, cannot hit a match limit, and is O(bytes).
+  #
+  # The result is the `[full, name, body]` shape the rest of the module already
+  # consumes, so `decode_narrative_matches/1` is unchanged.
   defp decode_narrative_regex(narrative) when is_binary(narrative) do
-    embed_regex = ~r/@@@([^\r\n]+)[\r\n]+([\s\S]*?)[\r\n]+@@@/
+    decode_narrative_matches(scan_embeds(narrative))
+  end
 
-    matches = Regex.scan(embed_regex, narrative)
+  @doc false
+  # Returns `[[full, name, body], ...]`, matching `Regex.scan/3`'s shape.
+  def scan_embeds(narrative) when is_binary(narrative) do
+    narrative
+    |> String.split("\n")
+    |> collect_embeds(nil, [], [])
+    |> Enum.reverse()
+  end
 
+  # `header` is the current embed's name (nil when outside an embed); `body`
+  # accumulates its lines in reverse.
+  defp collect_embeds([], _header, _body, acc) do
+    # Unterminated embed at EOF: the original regex simply would not match it,
+    # so drop it rather than inventing a truncated embed.
+    acc
+  end
+
+  defp collect_embeds([line | rest], nil, _body, acc) do
+    case embed_header(line) do
+      nil -> collect_embeds(rest, nil, [], acc)
+      name -> collect_embeds(rest, name, [], acc)
+    end
+  end
+
+  defp collect_embeds([line | rest], header, body, acc) do
+    if String.trim(line) == "@@@" do
+      collected = [header, body |> Enum.reverse() |> Enum.join("\n")]
+      full = "@@@" <> header <> "\n" <> Enum.at(collected, 1) <> "\n@@@"
+      collect_embeds(rest, nil, [], [[full | collected] | acc])
+    else
+      collect_embeds(rest, header, [line | body], acc)
+    end
+  end
+
+  # A header line is `@@@<name>` with a non-empty name that is not itself the
+  # bare delimiter. Returns the name, or nil.
+  defp embed_header("@@@" <> name) do
+    name = String.trim_trailing(name, "\r")
+
+    if name == "" or String.contains?(name, "@@@"), do: nil, else: name
+  end
+
+  defp embed_header(_), do: nil
+
+  defp decode_narrative_matches(matches) do
     manifest_content =
       Enum.find_value(matches, fn
         [_, "manifest.json", content] -> content

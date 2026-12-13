@@ -326,6 +326,87 @@ defmodule Yoke.Brain.SessionLmmlTest do
     end
   end
 
+  describe "decode/1 against oversized embeds" do
+    # Regression: a real session file held a 760 KB `@@@compacted_context.json`
+    # embed on a single line. The old unanchored regex
+    # `~r/@@@([^\r\n]+)[\r\n]+([\s\S]*?)[\r\n]+@@@/` scanned the whole line
+    # looking for a newline, blew PCRE's `:match_limit`, and `Regex.scan/3`
+    # returned `{:error, %SystemLimitError{}}`. The decoder matched only the
+    # success shape, so the tuple became a `CaseClauseError` raised from
+    # `GenServer.init/1` -- which killed the REPL on startup.
+    test "decodes a narrative with a very large single-line embed body" do
+      # ~1 MB of JSON with no newlines at all, which is what defeated the
+      # original pattern.
+      big_summary = String.duplicate("x", 1_000_000)
+
+      narrative = """
+      # Yoke Conversation: big
+
+      @@@manifest.json
+      {"session_id":"big","model":"deepseek-chat","permission_mode":"ask_confirm","step_count":0,"total_prompt_tokens":0,"total_completion_tokens":0,"snapshots":[]}
+      @@@
+
+      ## USER
+
+      @@@message.0.json
+      {"role":"user","content":"hi"}
+      @@@
+
+      @@@compacted_context.json
+      {"summary":"#{big_summary}"}
+      @@@
+      """
+
+      assert {:ok, decoded} = SessionLmml.decode(narrative)
+      assert decoded["messages"] == [%{"role" => "user", "content" => "hi"}]
+      assert decoded["compacted_context"]["summary"] == big_summary
+    end
+
+    test "decodes a narrative containing many embeds without hitting the match limit" do
+      # The crash was a product of both the long line and the number of `@@@`
+      # delimiters; keep both high so a regression here is caught.
+      embeds =
+        Enum.map_join(0..120, "\n\n", fn i ->
+          "@@@message.#{i}.json\n{\"role\":\"user\",\"content\":\"m#{i}\"}\n@@@"
+        end)
+
+      narrative = """
+      # Yoke Conversation: many
+
+      @@@manifest.json
+      {"session_id":"many","model":"deepseek-chat","permission_mode":"ask_confirm","step_count":0,"total_prompt_tokens":0,"total_completion_tokens":0,"snapshots":[]}
+      @@@
+
+      #{embeds}
+      """
+
+      assert {:ok, decoded} = SessionLmml.decode(narrative)
+      assert length(decoded["messages"]) == 121
+      assert hd(decoded["messages"])["content"] == "m0"
+      assert List.last(decoded["messages"])["content"] == "m120"
+    end
+
+    test "never raises on malformed input, whatever the parser decides" do
+      # The crash this guards against was a raise, not a wrong answer: the
+      # decoder matched only the success shape of `Regex.scan/3`, so an error
+      # tuple became a `CaseClauseError` raised from `GenServer.init/1`.
+      #
+      # So the assertion is totality, not a particular verdict -- callers in
+      # `SessionStore` and `Session.init/1` pattern-match on the tuple, and
+      # either shape is acceptable as long as one of them comes back.
+      for input <- [
+            "@@@manifest.json\n@@@",
+            "no embeds here at all",
+            "",
+            "@@@manifest.json\n{}",
+            "@@@" <> String.duplicate("x", 500_000)
+          ] do
+        assert {tag, _} = SessionLmml.decode(input)
+        assert tag in [:ok, :error]
+      end
+    end
+  end
+
   describe "to_markdown/1" do
     test "converts session narrative to clean markdown" do
       session_state = %{
