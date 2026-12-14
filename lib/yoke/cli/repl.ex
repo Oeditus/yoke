@@ -65,7 +65,7 @@ defmodule Yoke.CLI.Repl do
 
     IO.puts(
       Formatter.format_info(
-        "Hotkeys: Ctrl+P permissions • Ctrl+G sandbox • Ctrl+B status bar • Ctrl+J newline • Ctrl+Q interrupt turn\n"
+        "Hotkeys: Ctrl+P permissions • Ctrl+G sandbox • Ctrl+B status bar • Ctrl+N /continue • Ctrl+X /compact • Ctrl+J newline • Ctrl+Q interrupt turn\n"
       )
     )
 
@@ -392,6 +392,15 @@ defmodule Yoke.CLI.Repl do
     end
 
     :continue
+  end
+
+  def handle_input("/continue", session_pid, _session_id) do
+    run_continue(session_pid, [])
+  end
+
+  def handle_input("/continue " <> args, session_pid, _session_id) do
+    opts = parse_continue_args(args)
+    run_continue(session_pid, opts)
   end
 
   def handle_input("/diff " <> target, _session_pid, _session_id) do
@@ -3049,10 +3058,12 @@ defmodule Yoke.CLI.Repl do
         # buffered response can be swallowed/corrupted by the next raw-mode
         # render, leaving an "empty screen" where the response should be.
         Formatter.flush()
+        Yoke.Notify.notify_run_done(:ok, content)
 
       {:error, reason} ->
         IO.puts(Formatter.format_error("Turn failed: #{reason}"))
         Formatter.flush()
+        Yoke.Notify.notify_run_done(:error, to_string(reason))
     end
 
     :continue
@@ -3146,6 +3157,62 @@ defmodule Yoke.CLI.Repl do
   catch
     :exit, reason ->
       {:error, "Session process crashed or stopped: #{inspect(reason)}"}
+  end
+
+  defp try_continue_turn(session_pid, opts) do
+    Session.continue_turn(session_pid, opts)
+  catch
+    :exit, reason ->
+      {:error, "Session process crashed or stopped: #{inspect(reason)}"}
+  end
+
+  defp parse_continue_args(args) when is_binary(args) do
+    trimmed = String.trim(args)
+
+    cond do
+      trimmed in ["--force", "-f"] ->
+        [force: true]
+
+      String.starts_with?(trimmed, "--force ") ->
+        [force: true, guidance: trimmed |> String.replace_prefix("--force ", "") |> String.trim()]
+
+      String.starts_with?(trimmed, "-f ") ->
+        [force: true, guidance: trimmed |> String.replace_prefix("-f ", "") |> String.trim()]
+
+      trimmed != "" ->
+        [guidance: trimmed]
+
+      true ->
+        []
+    end
+  end
+
+  defp run_continue(session_pid, opts) do
+    turn_fn = fn -> try_continue_turn(session_pid, opts) end
+
+    res =
+      Yoke.CLI.Spinner.run(
+        fn -> Yoke.CLI.Interrupt.run(session_pid, turn_fn) end,
+        title: "Continuing conversation… (Ctrl+Q to interrupt)"
+      )
+
+    case res do
+      {:ok, %{content: content}} ->
+        Formatter.safe_puts("\n" <> Formatter.format_agent_response(content) <> "\n")
+        Formatter.flush()
+        Yoke.Notify.notify_run_done(:ok, content)
+
+      {:noop, message} ->
+        IO.puts(Formatter.format_info(message))
+        Formatter.flush()
+
+      {:error, reason} ->
+        IO.puts(Formatter.format_error("Continue failed: #{reason}"))
+        Formatter.flush()
+        Yoke.Notify.notify_run_done(:error, to_string(reason))
+    end
+
+    :continue
   end
 
   def pending_background_notice?(session_pid) when is_pid(session_pid) do

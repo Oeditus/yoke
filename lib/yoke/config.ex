@@ -21,6 +21,11 @@ defmodule Yoke.Config do
     "enable_context_gauge" => true,
     "enable_file_picker" => true,
     "enable_code_highlighting" => true,
+    # Terminal alarm bell (`\a`) and OS-independent desktop notifications when
+    # user input is needed or a run completes. Toggle via `/config toggle enable_bell`
+    # or `/config toggle enable_notifications`.
+    "enable_bell" => true,
+    "enable_notifications" => true,
     # Thresholds above which a pasted clipboard fragment collapses into a
     # compact "📋 [N lines]" / "📋 [N chars]" placeholder chip in the CLI
     # line editor instead of being inserted as plain inline text.

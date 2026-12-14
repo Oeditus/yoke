@@ -40,6 +40,12 @@ defmodule Yoke.CLI.QuestionPrompt do
   def do_ask(questions, opts) when is_list(questions) do
     total = length(questions)
 
+    if total > 0 and not god_mode?() and Keyword.get(opts, :notify, true) do
+      first_q = List.first(questions)
+      first_text = Map.get(first_q, "question") || Map.get(first_q, :question, "")
+      Yoke.Notify.notify_input_needed(first_text)
+    end
+
     answers =
       questions
       |> Enum.with_index(1)
@@ -48,7 +54,7 @@ defmodule Yoke.CLI.QuestionPrompt do
         options = Map.get(q, "options") || Map.get(q, :options, [])
         is_multi = Map.get(q, "is_multi_select") || Map.get(q, :is_multi_select, false)
         progress = if total > 1, do: {idx, total}, else: nil
-        single_opts = Keyword.merge(opts, progress: progress)
+        single_opts = Keyword.merge(opts, progress: progress, notify: false)
 
         ans = do_ask_single_question(question_text, options, is_multi, true, single_opts)
         format_answer(question_text, ans)
@@ -127,6 +133,10 @@ defmodule Yoke.CLI.QuestionPrompt do
       write_god_mode_notice(question, selected_opt)
       %{selected: selected}
     else
+      if not filterable and Keyword.get(opts, :notify, true) do
+        Yoke.Notify.notify_input_needed(question)
+      end
+
       all_options = if allow_custom, do: options ++ ["Write custom response…"], else: options
       custom_idx = if allow_custom, do: length(all_options) - 1, else: -1
       progress = Keyword.get(opts, :progress)

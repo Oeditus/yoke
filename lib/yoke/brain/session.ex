@@ -165,6 +165,54 @@ defmodule Yoke.Brain.Session do
     GenServer.call(pid, {:send_user_message, text}, :infinity)
   end
 
+  @doc """
+  Continues an unfinished conversation turn (`/continue`).
+
+  Resumes the agent loop when the session stopped mid-turn (for example, after an
+  unexpected exit, crash, cancellation, provider error, or pending tool/background
+  results). When the conversation already ended with a plain assistant reply,
+  returns `{:noop, message}` unless `force: true` or non-empty `:guidance` is given.
+  """
+  def continue_turn(pid, opts \\ []) do
+    GenServer.call(pid, {:continue_turn, opts}, :infinity)
+  end
+
+  @doc """
+  Classifies whether the current message history represents an unfinished
+  conversation that `/continue` can resume.
+
+  Returns:
+    * `:empty` -- no user, assistant, or tool messages exist yet
+    * `:unfinished` -- the conversation stopped mid-turn (trailing user message,
+      tool output, unanswered assistant `tool_calls`, or `[HARNESS ERROR]` notice)
+    * `:pending_background` -- the last assistant turn finished, but completed
+      background task/subagent notices are waiting to be processed
+    * `:finished` -- the conversation ended cleanly with a plain assistant reply
+  """
+  @spec continuation_state([map()], boolean()) ::
+          :empty | :unfinished | :pending_background | :finished
+  def continuation_state(messages, pending_background_notice? \\ false)
+
+  def continuation_state(messages, pending_background_notice?) when is_list(messages) do
+    non_system =
+      Enum.reject(messages, fn msg ->
+        (Map.get(msg, "role") || Map.get(msg, :role)) == "system"
+      end)
+
+    cond do
+      non_system == [] ->
+        :empty
+
+      harness_error_tail?(messages) ->
+        :unfinished
+
+      true ->
+        classify_last_message(List.last(non_system), pending_background_notice?)
+    end
+  end
+
+  def continuation_state(_, _), do: :empty
+
   @doc "Starts a fix turn only from the clean reviewed checkout."
   def apply_review_fixes(pid, context, prompt) do
     GenServer.call(pid, {:apply_review_fixes, context, prompt}, :infinity)
@@ -545,6 +593,70 @@ defmodule Yoke.Brain.Session do
   def handle_call({:send_user_message, _text}, _from, %{active_turn: active} = state)
       when not is_nil(active) do
     {:reply, {:error, "A turn is already running. Wait for it or cancel it first."}, state}
+  end
+
+  @impl true
+  def handle_call({:continue_turn, _opts}, _from, %{active_turn: active} = state)
+      when not is_nil(active) do
+    {:reply, {:error, "A turn is already running. Wait for it or cancel it first."}, state}
+  end
+
+  @impl true
+  def handle_call({:continue_turn, opts}, from, state) do
+    force? = Keyword.get(opts, :force, false)
+    guidance = opts |> Keyword.get(:guidance) |> normalize_guidance()
+
+    pending_bg? =
+      Map.get(state, :pending_notices, []) != [] or has_pending_notice?(state.messages)
+
+    case continuation_state(state.messages, pending_bg?) do
+      :empty ->
+        {:reply, {:error, "No conversation history to continue."}, state}
+
+      :finished when not force? and is_nil(guidance) ->
+        {:reply,
+         {:noop,
+          "Conversation already ended with an assistant response; nothing to continue. Use /continue --force or send a follow-up message to keep going."},
+         state}
+
+      :pending_background ->
+        prompt = guidance || "Continue with the completed background task results."
+
+        launch_continuation_turn(
+          state,
+          from,
+          state.messages ++ [%{"role" => "user", "content" => prompt}],
+          prompt
+        )
+
+      :unfinished ->
+        repaired = sanitize_messages(state.messages)
+
+        {next_messages, phase_text} =
+          cond do
+            is_binary(guidance) ->
+              {repaired ++ [%{"role" => "user", "content" => guidance}], guidance}
+
+            needs_continuation_nudge?(repaired) ->
+              nudge = "Continue from where the conversation was interrupted."
+              {repaired ++ [%{"role" => "user", "content" => nudge}], nudge}
+
+            true ->
+              {repaired, last_user_text(repaired)}
+          end
+
+        launch_continuation_turn(state, from, next_messages, phase_text)
+
+      :finished ->
+        prompt = guidance || "Continue from where you left off."
+
+        launch_continuation_turn(
+          state,
+          from,
+          state.messages ++ [%{"role" => "user", "content" => prompt}],
+          prompt
+        )
+    end
   end
 
   @impl true
@@ -1647,6 +1759,90 @@ defmodule Yoke.Brain.Session do
        | status: :thinking,
          active_turn: %{task: task, from: from, review_messages: length(state.messages)}
      }}
+  end
+
+  defp launch_continuation_turn(state, from, next_messages, phase_text) do
+    SessionStore.append_transcript(
+      state.session_id,
+      "CONTINUE",
+      phase_text || "",
+      state.cwd
+    )
+
+    state = %{
+      state
+      | messages: next_messages,
+        turn_count: state.turn_count + 1,
+        status: :thinking,
+        plan_approved_for_turn: false,
+        intent_continuations: 0,
+        explicit_question_nudges: 0,
+        retry_budget: nil,
+        turn_started_at: System.monotonic_time(:millisecond),
+        turn_phase: Yoke.SelfImprove.Router.classify_phase(phase_text || "")
+    }
+
+    state = auto_checkpoint(state, "Pre-continue ##{state.turn_count}")
+    start_agent_turn(state, from)
+  end
+
+  defp harness_error_tail?([]), do: false
+
+  defp harness_error_tail?(messages) do
+    last = List.last(messages)
+    role = Map.get(last, "role") || Map.get(last, :role)
+    content = Map.get(last, "content") || Map.get(last, :content)
+    role == "system" and is_binary(content) and String.starts_with?(content, "[HARNESS ERROR]")
+  end
+
+  defp classify_last_message(msg, pending_background_notice?) do
+    role = Map.get(msg, "role") || Map.get(msg, :role)
+    tool_calls = Map.get(msg, "tool_calls") || Map.get(msg, :tool_calls)
+
+    cond do
+      role in ["user", "tool"] ->
+        :unfinished
+
+      role == "assistant" and is_list(tool_calls) and tool_calls != [] ->
+        :unfinished
+
+      role == "assistant" and pending_background_notice? ->
+        :pending_background
+
+      role == "assistant" ->
+        :finished
+
+      true ->
+        :unfinished
+    end
+  end
+
+  defp normalize_guidance(text) when is_binary(text) do
+    case String.trim(text) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
+
+  defp normalize_guidance(_), do: nil
+
+  defp needs_continuation_nudge?([]), do: true
+
+  defp needs_continuation_nudge?(messages) do
+    last = List.last(messages)
+    role = Map.get(last, "role") || Map.get(last, :role)
+    role not in ["user", "tool"]
+  end
+
+  defp last_user_text(messages) do
+    messages
+    |> Enum.reverse()
+    |> Enum.find_value("", fn msg ->
+      role = Map.get(msg, "role") || Map.get(msg, :role)
+      content = Map.get(msg, "content") || Map.get(msg, :content)
+
+      if role == "user" and is_binary(content), do: content, else: nil
+    end)
   end
 
   # Runs `run_agent_loop/2` in its own supervised Task instead of blocking

@@ -63,7 +63,8 @@ defmodule Yoke.CLI.Formatter do
       "Use /mcp [list|add|load] to manage Model Context Protocol (MCP) servers and tools",
       "Use /ragex to mount first-class Ragex code analysis & refactoring MCP tools",
       "Use /skills [list|show|path|edit|new|<name>] to list, inspect, scaffold, or execute skills",
-      "Use /compact to compress conversation context to save tokens",
+      "Use /compact (or Ctrl+X) to compress conversation context to save tokens",
+      "Use /continue (or Ctrl+N) to resume an unfinished conversation after an unexpected exit or interruption",
       "Use /diff to show colorized git diff of workspace changes",
       "Use /linter <tool> [cr|diff|project] to run native Elixir linters (oeditus_credo, propwise, credo)",
       "Use /review [queue|next|skip|patterns|<base> [head]|<pr>] or /prboard for PR reviews & queue triage",
@@ -78,7 +79,7 @@ defmodule Yoke.CLI.Formatter do
       "Use /cb or /clipboard to copy latest #{name} response to system clipboard",
       "Use /clear to clear terminal output",
       "Use /exit or /quit to exit Yoke",
-      "Press Ctrl+P to toggle permission mode, Ctrl+G to toggle sandbox, Ctrl+B to toggle the status bar"
+      "Press Ctrl+P to toggle permission mode, Ctrl+G to toggle sandbox, Ctrl+B to toggle the status bar, Ctrl+N to /continue, Ctrl+X to /compact"
     ]
   end
 
@@ -134,7 +135,8 @@ defmodule Yoke.CLI.Formatter do
       #{cyan()}/checkpoint [label]#{reset()}     List snapshots; with a label, save conversation/provider state
       #{cyan()}/clear#{reset()}                  Clear terminal output
       #{cyan()}/commit <message>#{reset()}       Auto-commit staged workspace changes to git
-      #{cyan()}/compact#{reset()}                Compress conversation context to save tokens
+      #{cyan()}/compact#{reset()}                Compress conversation context to save tokens (hotkey: Ctrl+X)
+      #{cyan()}/continue [--force]#{reset()}     Continue an unfinished conversation after exit/error/interruption (hotkey: Ctrl+N)
       #{cyan()}/cost#{reset()}                   Display token usage and session cost statistics
       #{cyan()}/diff#{reset()}                   Show colorized git diff of workspace changes
       #{cyan()}/doctor#{reset()}                 Diagnose environment, provider, and toolchain readiness
@@ -189,6 +191,8 @@ defmodule Yoke.CLI.Formatter do
       #{cyan()}Ctrl+G#{reset()}                  Toggle workspace sandbox bounds on/off
       #{cyan()}Ctrl+B#{reset()}                  Toggle idle status bar mode (gauge ⇄ compact session line)
       #{cyan()}Ctrl+O#{reset()}                  Toggle tool call expansion mode (collapsed ⇄ expanded)
+      #{cyan()}Ctrl+N#{reset()}                  Continue an unfinished conversation (/continue)
+      #{cyan()}Ctrl+X#{reset()}                  Compress conversation context (/compact)
       #{cyan()}Ctrl+Q#{reset()}                  Interrupt #{name}'s current turn while it's responding (Ctrl+C kills the whole app instead)
     """
   end

@@ -15,7 +15,8 @@ defmodule Yoke.CLI.LineEditor do
     - Interactive `@` file picker that inserts plain editable text
     - Emacs shortcuts (Ctrl+A, Ctrl+E, Ctrl+U, Ctrl+K, Ctrl+W, Ctrl+C, Ctrl+D)
     - Live status bar hotkeys: Ctrl+P (permission mode), Ctrl+G (sandbox),
-      Ctrl+B (status bar gauge/compact toggle)
+      Ctrl+B (status bar gauge/compact toggle), Ctrl+N (/continue),
+      Ctrl+X (/compact)
 
   The module is split into pure state-transition functions (safe to unit
   test without a real TTY) and the impure raw-mode read/render loop that
@@ -39,6 +40,7 @@ defmodule Yoke.CLI.LineEditor do
     "/commit",
     "/compact",
     "/config",
+    "/continue",
     "/conversation",
     "/cost",
     "/cr",
@@ -1652,6 +1654,12 @@ defmodule Yoke.CLI.LineEditor do
       :ctrl_o ->
         raw_loop(edit_unless_searching(state, &toggle_expand_tool_calls/1))
 
+      :ctrl_n ->
+        handle_shortcut_key(state, :ctrl_n)
+
+      :ctrl_x ->
+        handle_shortcut_key(state, :ctrl_x)
+
       :ctrl_r ->
         raw_loop(handle_ctrl_r(state))
 
@@ -1779,6 +1787,49 @@ defmodule Yoke.CLI.LineEditor do
   end
 
   defp handle_ctrl_r(state), do: %{state | search_offset: state.search_offset + 1}
+
+  @doc """
+  Maps an editor shortcut key atom to the slash command it immediately submits,
+  or `nil` if the key is not a command shortcut.
+
+  Currently bound:
+    * `:ctrl_n` (`Ctrl+N`) -> `"/continue"`
+    * `:ctrl_x` (`Ctrl+X`) -> `"/compact"`
+  """
+  @spec shortcut_command(atom()) :: String.t() | nil
+  def shortcut_command(:ctrl_n), do: "/continue"
+  def shortcut_command(:ctrl_x), do: "/compact"
+  def shortcut_command(_), do: nil
+
+  @doc "Decodes a raw input byte sequence into a key atom (exposed for testing)."
+  def decode_key(raw), do: match_key(raw)
+
+  defp handle_shortcut_key(%{search_mode: true} = state, _key), do: raw_loop(state)
+
+  defp handle_shortcut_key(state, key) do
+    case shortcut_command(key) do
+      command when is_binary(command) ->
+        submit_shortcut_command(state, command)
+
+      nil ->
+        raw_loop(state)
+    end
+  end
+
+  defp submit_shortcut_command(state, command) do
+    chars = String.graphemes(command)
+
+    final_state = %{
+      state
+      | buffer: chars,
+        cursor: length(chars),
+        pastes: %{}
+    }
+
+    render_final(final_state)
+    add_history(command)
+    command <> "\n"
+  end
 
   # ---------------------------------------------------------------------
   # Status bar hotkey toggles (Ctrl+P / Ctrl+G / Ctrl+B)
@@ -2957,6 +3008,7 @@ defmodule Yoke.CLI.LineEditor do
   defp match_key("\x07"), do: :ctrl_g
   defp match_key("\x0b"), do: :ctrl_k
   defp match_key("\x0c"), do: :ctrl_l
+  defp match_key("\x0e"), do: :ctrl_n
   defp match_key("\x0f"), do: :ctrl_o
   defp match_key("\x10"), do: :ctrl_p
   defp match_key("\x11"), do: :ctrl_q
@@ -2964,6 +3016,7 @@ defmodule Yoke.CLI.LineEditor do
   defp match_key("\x15"), do: :ctrl_u
   defp match_key("\x16"), do: :ctrl_v
   defp match_key("\x17"), do: :ctrl_w
+  defp match_key("\x18"), do: :ctrl_x
   defp match_key("\x7f"), do: :backspace
   defp match_key("\x08"), do: :backspace
   defp match_key("\e"), do: :escape

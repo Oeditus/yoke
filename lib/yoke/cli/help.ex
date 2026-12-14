@@ -85,7 +85,17 @@ defmodule Yoke.CLI.Help do
     Inspect the configured definition with /alias show commit-structured before running.
     """,
     "compact" =>
-      "/compact\nCompress context and report estimated current tokens before/after with signed percentage change (not cumulative billed usage).",
+      "/compact (or Ctrl+X)\nCompress context and report estimated current tokens before/after with signed percentage change (not cumulative billed usage).",
+    "continue" => """
+    /continue [--force] [guidance] (or Ctrl+N)
+    Continue the current conversation when it has not yet finished (for example,
+    after an unexpected exit, crash, Ctrl+Q cancellation, provider error, or
+    pending background task results).
+    If the conversation already ended with a plain assistant response, reports
+    that nothing needs continuing unless --force or extra guidance is provided.
+    Example: /continue
+    Example: /continue --force
+    """,
     "config" => """
     /config
     /config explorer (or /explorer)
