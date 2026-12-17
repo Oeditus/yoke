@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.37.1] - 2026-12-17
+
+### Added
+
+- **Interactive integration setup wizard (`Yoke.CLI.IntegrationSetup`)**:
+  - Added `/integration setup [id|path|url] [--global|--project]` (also accepted via `/integrations setup`) to interactively guide users through selecting a built-in integration, remote HTTP MCP preset, custom `.exs` module, or remote MCP URL.
+  - Prompts for installation scope (`global` vs `project`), credentials (preserving existing values on Enter and supporting `env:`, `keyring:`, and `file:` references, plus Google Drive auth-mode selection for OAuth2, access token, or service account), `config_schema/0`-driven options with defaults and type coercion, optional OAuth2 browser authorization, and a live connectivity health check.
+  - Added `/integration` as a REPL alias for `/integrations` with `/help`, formatter, tab-completion, and `docs/INTEGRATIONS.md` updates.
+
 ## [0.37.0] - 2026-12-17
 
 ### Added
@@ -143,6 +152,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Event-driven lock waiting and job monitoring**: Replaced polling-based resource lock waiting in `Yoke.TaskEngine.Orchestrator` with `Registry`-dispatched `{:lock_released, resource_key}` notifications and improved process `:DOWN` monitoring in `Yoke.TaskEngine.JobManager`.
 - **LMML 0.3 integration**: Updated `:lmml` to `~> 0.3` and streamlined LMML narrative-to-Markdown export in `Yoke.Brain.Session` and `Yoke.Brain.SessionLmml`.
 
+[0.37.1]: https://github.com/Oeditus/yoke/compare/v0.37.0...v0.37.1
 [0.37.0]: https://github.com/Oeditus/yoke/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/Oeditus/yoke/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/Oeditus/yoke/compare/v0.34.0...v0.35.0
