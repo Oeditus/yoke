@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.37.0] - 2026-12-17
+
+### Added
+
+- **Extensible integrations framework**:
+  - Added `Yoke.Integration.Behaviour` and `Yoke.Integration.Manager` supporting system-wide (`~/.yoke/`) and per-project (`./.yoke/`) integration discovery, drop-in `.exs` modules, hot-reloading, runtime secret redaction in `Yoke.Hands.Executor`, and a CI policy gate (`allow_integrations: false` by default in `Yoke.Interaction.Policy`).
+  - Added secure credential storage (`Yoke.Integration.Credentials`, `Yoke.Integration.Keyring`) supporting `0600` JSON stores and OS keyrings, plus an OAuth2 loopback/refresh helper (`Yoke.Integration.OAuth`).
+  - Added a Streamable HTTP / SSE MCP client (`Yoke.MCP.HTTPClient`) with MCP `initialize` handshake, `mcp-session-id` tracking, JSON and `text/event-stream` responses, `annotations.readOnlyHint` classification, header secret redaction, and built-in remote MCP presets (`linear`, `notion`, `stripe`, `cloudflare`).
+  - Shipped 11 built-in integrations: **Figma** (`figma`), **Google Drive** (`gdrive`), **Obsidian** (`obsidian`), **GitHub** (`github`), **GitLab** (`gitlab`), **Jira** (`jira`), **Confluence** (`confluence`), **Sentry** (`sentry`), **Slack** (`slack`), **Read-Only Database Inspector** (`db` for PostgreSQL/SQLite), and **Hex.pm** (`hex`).
+  - Added `/integrations` REPL management commands (`Yoke.CLI.Integrations`), `/help` entries, tab completions, `/doctor` diagnostics, and documentation in `docs/INTEGRATIONS.md`.
+- **`/continue` command and REPL hotkeys** (closes #26):
+  - Added `/continue [--force] [guidance]` (hotkey `Ctrl+N`) and `Yoke.Brain.Session.continue_turn/2` to resume an unfinished conversation after an unexpected exit, crash, `Ctrl+Q` interruption, provider error, or pending background task results.
+  - Added `Ctrl+X` hotkey to trigger `/compact`.
+- **Cross-platform user attention alerts (`Yoke.Notify`)** (closes #26):
+  - Trigger terminal alarm bells (`\a`) and OS-independent desktop notifications (macOS `terminal-notifier`/`osascript`, Linux/BSD `notify-send`/`kdialog`/`zenity`/WSL, Windows PowerShell) when Yoke awaits user input or finishes a run.
+  - Configurable via `"enable_bell"` and `"enable_notifications"` in `Yoke.Config` and automatically suppressed in CI, headless, and test environments.
+- **Eval / scratch-probe churn detection**:
+  - Added numbered-module (`Probe1`, `Probe2`, ...) and consecutive eval-probe loop detection in `Yoke.Brain.AgentLoop` (`cure_eval`, `elixir_eval`, and `mcp_cure_*` probe tools) with targeted loop-break guidance in `Yoke.Brain.Session`.
+
+### Changed
+
+- **Updated dependencies**: Updated `mix.lock` dependencies, including `ragex` to `0.50.0`, `bandit` to `1.16.0`, `mdex` to `0.15.2` (`mdex_native` `0.4.0`), `mint` to `1.12.1`, `plug` to `1.20.6`, and `vix` to `0.45.0`.
+
+### Fixed
+
+- **Large LMML session decoding crash**: Replaced the backtracking regex embed scanner in `Yoke.Brain.SessionLmml` with a linear single-pass line-oriented scanner (`scan_embeds/1`), preventing PCRE `:match_limit` `SystemLimitError` / `CaseClauseError` crashes when loading large session files on startup.
+- **Deep-merged config maps**: `Yoke.Config` now deep-merges `integrations` and `mcp_servers` maps across global and project configuration files so per-project overrides do not clobber global entries.
+- **MCP ServerManager deadlock**: Fixed a self-call deadlock in `Yoke.MCP.ServerManager.load_from_config/0`.
+
 ## [0.36.0] - 2026-12-09
 
 ### Added
@@ -114,6 +143,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Event-driven lock waiting and job monitoring**: Replaced polling-based resource lock waiting in `Yoke.TaskEngine.Orchestrator` with `Registry`-dispatched `{:lock_released, resource_key}` notifications and improved process `:DOWN` monitoring in `Yoke.TaskEngine.JobManager`.
 - **LMML 0.3 integration**: Updated `:lmml` to `~> 0.3` and streamlined LMML narrative-to-Markdown export in `Yoke.Brain.Session` and `Yoke.Brain.SessionLmml`.
 
+[0.37.0]: https://github.com/Oeditus/yoke/compare/v0.36.0...v0.37.0
+[0.36.0]: https://github.com/Oeditus/yoke/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/Oeditus/yoke/compare/v0.34.0...v0.35.0
 [0.31.1]: https://github.com/Oeditus/yoke/compare/v0.31.0...v0.31.1
 [0.31.0]: https://github.com/Oeditus/yoke/compare/v0.29.0...v0.31.0
