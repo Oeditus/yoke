@@ -53,6 +53,7 @@ defmodule Yoke.CLI.LineEditor do
     "/god",
     "/guide",
     "/help",
+    "/integrations",
     "/jobs",
     "/lint",
     "/linter",

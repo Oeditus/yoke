@@ -398,8 +398,8 @@ defmodule Yoke.MCP.ServerManager do
     cfg = Config.load_config(cwd)
     mcp_servers = Map.get(cfg, "mcp_servers", %{})
 
-    results =
-      Enum.map(mcp_servers, fn {name, srv_cfg} ->
+    {results, new_servers} =
+      Enum.map_reduce(mcp_servers, state.servers, fn {name, srv_cfg}, servers_acc ->
         cmd = Map.get(srv_cfg, "command", "npx")
         args = Map.get(srv_cfg, "args", [])
         srv_cwd = Map.get(srv_cfg, "cwd")
@@ -409,10 +409,25 @@ defmodule Yoke.MCP.ServerManager do
         opts = if srv_cwd, do: Keyword.put(opts, :cwd, srv_cwd), else: opts
         opts = if srv_env != %{}, do: Keyword.put(opts, :env, srv_env), else: opts
 
-        {name, add_server(name, cmd, args, opts)}
+        case start_and_register_mcp_server(name, cmd, args, opts) do
+          {:ok, tools_registered, pid} ->
+            updated =
+              Map.put(servers_acc, name, %{
+                command: cmd,
+                args: args,
+                cwd: opts[:cwd],
+                pid: pid,
+                tools: tools_registered
+              })
+
+            {{name, {:ok, tools_registered}}, updated}
+
+          {:error, reason} ->
+            {{name, {:error, reason}}, servers_acc}
+        end
       end)
 
-    {:reply, {:ok, results}, state}
+    {:reply, {:ok, results}, %{state | servers: new_servers}}
   end
 
   @impl true

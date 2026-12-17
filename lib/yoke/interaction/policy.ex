@@ -71,6 +71,9 @@ defmodule Yoke.Interaction.Policy do
     # reported but never auto-applied, which is right for a CI run.
     "lint_fix" => "deny",
     "allow_writes" => false,
+    # External integration tools (e.g. Figma, Google Drive) are disabled in
+    # headless CI runs unless explicitly opted in.
+    "allow_integrations" => false,
     "fail_on" => "high",
     "max_tool_calls" => 120,
     "max_wall_clock_s" => 900,
@@ -152,6 +155,17 @@ defmodule Yoke.Interaction.Policy do
     Map.get(load(cwd), "allow_writes", false) == true
   end
 
+  @doc """
+  Returns true when external integration tools are allowed in `:ci` mode.
+
+  Defaults to `false`: CI runs should not make external integration calls
+  unless `.yoke/policy.json` explicitly sets `"allow_integrations": true`.
+  """
+  @spec allow_integrations?(String.t()) :: boolean()
+  def allow_integrations?(cwd \\ ".") do
+    Map.get(load(cwd), "allow_integrations", false) == true
+  end
+
   @doc "Returns the `--fail-on` severity threshold from the policy (`high` by default)."
   @spec fail_on(String.t()) :: String.t()
   def fail_on(cwd \\ "."), do: Map.get(load(cwd), "fail_on", "high")
@@ -211,7 +225,9 @@ defmodule Yoke.Interaction.Policy do
     end)
   end
 
-  defp normalize_value(key, value) when key in ["allow_writes"] and is_boolean(value), do: value
+  defp normalize_value(key, value)
+       when key in ["allow_writes", "allow_integrations"] and is_boolean(value),
+       do: value
 
   defp normalize_value(key, value) when key in ["fail_on"] and is_binary(value) do
     case String.downcase(String.trim(value)) do

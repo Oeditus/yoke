@@ -15,6 +15,7 @@ defmodule Yoke.Config do
     "temperature" => 0.7,
     "system_prompt_addon" => "",
     "mcp_servers" => %{},
+    "integrations" => %{},
     "prompt_style" => "starship",
     "enable_autosuggestions" => true,
     "enable_syntax_highlighting" => true,
@@ -318,8 +319,53 @@ defmodule Yoke.Config do
     local_perms = Map.get(local_cfg, "tool_permissions", %{})
     combined_perms = Map.merge(global_perms, local_perms)
 
+    global_mcp = Map.get(global_cfg, "mcp_servers", %{})
+    local_mcp = Map.get(local_cfg, "mcp_servers", %{})
+    combined_mcp = merge_named_maps(global_mcp, local_mcp)
+
+    global_integrations = Map.get(global_cfg, "integrations", %{})
+    local_integrations = Map.get(local_cfg, "integrations", %{})
+    combined_integrations = merge_integration_maps(global_integrations, local_integrations)
+
     Map.merge(@default_config, merged_cfg)
     |> Map.put("tool_permissions", combined_perms)
+    |> Map.put("mcp_servers", combined_mcp)
+    |> Map.put("integrations", combined_integrations)
+  end
+
+  defp merge_named_maps(global, local) when is_map(global) and is_map(local),
+    do: Map.merge(global, local)
+
+  defp merge_named_maps(global, _) when is_map(global), do: global
+  defp merge_named_maps(_, local) when is_map(local), do: local
+  defp merge_named_maps(_, _), do: %{}
+
+  defp merge_integration_maps(global, local) when is_map(global) and is_map(local) do
+    Map.merge(global, local, fn _id, g_entry, l_entry ->
+      merge_integration_entry(g_entry, l_entry)
+    end)
+  end
+
+  defp merge_integration_maps(global, _) when is_map(global), do: global
+  defp merge_integration_maps(_, local) when is_map(local), do: local
+  defp merge_integration_maps(_, _), do: %{}
+
+  defp merge_integration_entry(g_entry, l_entry) when is_map(g_entry) and is_map(l_entry) do
+    merged = Map.merge(g_entry, l_entry)
+
+    merged
+    |> deep_merge_submap("credentials", g_entry, l_entry)
+    |> deep_merge_submap("options", g_entry, l_entry)
+    |> deep_merge_submap("headers", g_entry, l_entry)
+  end
+
+  defp merge_integration_entry(_g_entry, l_entry), do: l_entry
+
+  defp deep_merge_submap(acc, key, g_entry, l_entry) do
+    case {Map.get(g_entry, key), Map.get(l_entry, key)} do
+      {g, l} when is_map(g) and is_map(l) -> Map.put(acc, key, Map.merge(g, l))
+      _ -> acc
+    end
   end
 
   @doc "Discovers project rule files (.yokerules, .yoke/rules.md, .yoke/SYSTEM.md) in current workspace."
@@ -366,7 +412,12 @@ defmodule Yoke.Config do
 
   @doc "Returns the path of the global config file (`~/.yoke/config.json`)."
   @spec global_config_path() :: String.t()
-  def global_config_path, do: Path.expand("~/.yoke/config.json")
+  def global_config_path do
+    case Application.get_env(:yoke, :global_config_path) do
+      path when is_binary(path) and path != "" -> Path.expand(path)
+      _ -> Path.expand("~/.yoke/config.json")
+    end
+  end
 
   @doc """
   Persists a single key/value pair into the workspace-local config

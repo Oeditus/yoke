@@ -157,6 +157,17 @@ defmodule Yoke.CLI.Help do
     List background jobs, inspect their output/status, or terminate running jobs.
     Example: /jobs status job-123
     """,
+    "integrations" => """
+    /integrations [list|ls]
+    /integrations add <id> [source|url] [--global|--project]
+    /integrations auth <id>
+    /integrations test <id>
+    /integrations reload [id]
+    /integrations enable|disable <id> [--global|--project]
+    /integrations remove <id> [--global|--project] [--delete-credentials]
+    Manage system-wide and per-project integrations (Figma, Google Drive, custom .exs modules, and remote HTTP MCP servers).
+    Example: /integrations add figma | /integrations add linear https://mcp.linear.app/mcp
+    """,
     "lessons" =>
       "/lessons [add <text>|<text>]\nView or append operational lessons in project/lessons.md.",
     "mcp" => """

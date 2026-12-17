@@ -22,7 +22,7 @@ defmodule Yoke.CLI.Doctor do
         check_git(workspace),
         check_tools(),
         check_optional_features()
-      ] ++ maybe_check_cure(workspace, opts)
+      ] ++ maybe_check_integrations() ++ maybe_check_cure(workspace, opts)
 
     all_ok? = Enum.all?(checks, fn %{status: status} -> status == :ok end)
     status = if all_ok?, do: :ok, else: :error
@@ -69,6 +69,28 @@ defmodule Yoke.CLI.Doctor do
         details:
           "cure executable not found in PATH/CURE_HOME | #{manifest_label}#{proofs_suffix} | MetaAST loader: #{loader_available?}"
       }
+    end
+  end
+
+  defp maybe_check_integrations do
+    entries = Yoke.Integration.Manager.list()
+
+    if entries == [] do
+      []
+    else
+      active = Enum.count(entries, &(&1.status == :active))
+      issues = Enum.filter(entries, &(&1.status in [:error, :unconfigured]))
+
+      status = if issues == [], do: :ok, else: :warning
+
+      details =
+        "#{active}/#{length(entries)} active" <>
+          if(issues == [],
+            do: "",
+            else: " | attention: " <> Enum.map_join(issues, ", ", &"#{&1.id} (#{&1.status})")
+          )
+
+      [%{category: "Integrations", status: status, details: details}]
     end
   end
 

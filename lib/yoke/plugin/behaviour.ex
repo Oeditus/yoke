@@ -12,10 +12,12 @@ defmodule Yoke.Plugin.Behaviour do
         }
 
   @type tool_def :: %{
-          name: String.t(),
-          description: String.t(),
-          parameters: tool_param_schema(),
-          execute: (map() -> {:ok, String.t() | map()} | {:error, String.t()})
+          required(:name) => String.t(),
+          required(:description) => String.t(),
+          required(:parameters) => tool_param_schema(),
+          required(:execute) => (map() -> {:ok, String.t() | map()} | {:error, String.t()}),
+          optional(:read_only) => boolean(),
+          optional(:integration) => String.t() | nil
         }
 
   @callback name() :: String.t()

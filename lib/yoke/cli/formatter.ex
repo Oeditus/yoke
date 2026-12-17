@@ -152,6 +152,7 @@ defmodule Yoke.CLI.Formatter do
       #{cyan()}/help [command]#{reset()}         Show command menu or detailed help (e.g. /help workflow)
       #{cyan()}/history [search <q>]#{reset()}    Show or search REPL input history
       #{cyan()}/import <path> [id]#{reset()}     Import an external session .lmml or JSON file into Yoke's session store
+      #{cyan()}/integrations [add|auth|test|reload|disable]#{reset()} Manage external integrations (Figma, Google Drive, HTTP MCP, custom modules)
       #{cyan()}/jobs [kill <id>|kill all]#{reset()} List or kill background jobs
       #{cyan()}/lessons [add <text>]#{reset()}   View or record operational lessons learned in project/lessons.md
       #{cyan()}/lint [files]#{reset()}           Run the linter and offer to apply its fixes

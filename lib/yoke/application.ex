@@ -28,6 +28,8 @@ defmodule Yoke.Application do
       Yoke.BashTracker,
       # Dynamic plugin hot-reloader & tool registry
       Yoke.Plugin.Loader,
+      # External integrations manager (system-wide & per-project)
+      Yoke.Integration.Manager,
       # MCP Server Manager
       Yoke.MCP.ServerManager,
       # OTP Task Subsystem (Task.Supervisor & LockRegistry)

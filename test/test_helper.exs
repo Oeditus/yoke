@@ -29,6 +29,7 @@ end
 
 Application.put_env(:yoke, :history_file, test_history_path)
 Application.put_env(:yoke, :auto_start_ragex, false)
+Application.put_env(:yoke, :auto_load_integrations, false)
 Application.put_env(:yoke, :system_halt_enabled, false)
 Application.put_env(:yoke, :notifications_enabled, false)
 Application.put_env(:yoke, :god_mode, true)

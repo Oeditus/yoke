@@ -40,6 +40,40 @@ defmodule Yoke.Plugin.Loader do
     GenServer.call(@name, {:unregister_plugins, names_or_mods})
   end
 
+  @doc """
+  Registers a named set of tool definitions (e.g. all tools provided by an
+  integration) in a single pass. Replacing an existing `source_id` atomically
+  swaps its tools and notifies active sessions once.
+  """
+  @spec register_tool_set(String.t(), [Yoke.Plugin.Behaviour.tool_def()]) :: {:ok, [String.t()]}
+  def register_tool_set(source_id, tools) when is_binary(source_id) and is_list(tools) do
+    GenServer.call(@name, {:register_tool_set, source_id, tools})
+  end
+
+  @doc "Unregisters all tools previously registered under `source_id`."
+  @spec unregister_tool_set(String.t()) :: :ok
+  def unregister_tool_set(source_id) when is_binary(source_id) do
+    GenServer.call(@name, {:unregister_tool_set, source_id})
+  end
+
+  @doc """
+  Returns metadata (`%{read_only: boolean() | nil, integration: String.t() | nil}`)
+  for a registered tool, or `:error` if unknown or if the loader is not running.
+  """
+  @spec tool_metadata(String.t()) ::
+          {:ok, %{read_only: boolean() | nil, integration: String.t() | nil}} | :error
+  def tool_metadata(tool_name) when is_binary(tool_name) do
+    if Process.whereis(@name) do
+      GenServer.call(@name, {:tool_metadata, tool_name})
+    else
+      :error
+    end
+  catch
+    :exit, _ -> :error
+  end
+
+  def tool_metadata(_), do: :error
+
   @doc "Loads and compiles an Elixir plugin source file (.ex or .exs)."
   def load_file(path) do
     GenServer.call(@name, {:load_file, path})
@@ -102,6 +136,7 @@ defmodule Yoke.Plugin.Loader do
   def init(_opts) do
     state = %{
       plugins: [Yoke.Plugin.DefaultTools],
+      tool_sets: %{},
       tools_map: %{},
       file_paths: MapSet.new()
     }
@@ -146,6 +181,39 @@ defmodule Yoke.Plugin.Loader do
     new_state = %{state | plugins: new_plugins, tools_map: new_tools_map}
     notify_sessions_of_reload(new_state.tools_map)
     {:reply, :ok, new_state}
+  end
+
+  @impl true
+  def handle_call({:register_tool_set, source_id, tools}, _from, state) do
+    new_tool_sets = Map.put(state.tool_sets, source_id, tools)
+    new_state = %{state | tool_sets: new_tool_sets} |> build_tools_map()
+    notify_sessions_of_reload(new_state.tools_map)
+    tool_names = Enum.map(tools, & &1.name)
+    {:reply, {:ok, tool_names}, new_state}
+  end
+
+  @impl true
+  def handle_call({:unregister_tool_set, source_id}, _from, state) do
+    new_tool_sets = Map.delete(state.tool_sets, source_id)
+    new_state = %{state | tool_sets: new_tool_sets} |> build_tools_map()
+    notify_sessions_of_reload(new_state.tools_map)
+    {:reply, :ok, new_state}
+  end
+
+  @impl true
+  def handle_call({:tool_metadata, tool_name}, _from, state) do
+    case Map.fetch(state.tools_map, tool_name) do
+      {:ok, tool_info} ->
+        meta = %{
+          read_only: Map.get(tool_info, :read_only),
+          integration: Map.get(tool_info, :integration)
+        }
+
+        {:reply, {:ok, meta}, state}
+
+      :error ->
+        {:reply, :error, state}
+    end
   end
 
   @impl true
@@ -283,7 +351,7 @@ defmodule Yoke.Plugin.Loader do
   end
 
   defp build_tools_map(state) do
-    tools_map =
+    plugin_tools_map =
       Enum.reduce(state.plugins, %{}, fn plugin_mod, acc ->
         if Code.ensure_loaded?(plugin_mod) and function_exported?(plugin_mod, :tools, 0) do
           plugin_tools = plugin_mod.tools()
@@ -294,6 +362,13 @@ defmodule Yoke.Plugin.Loader do
         else
           acc
         end
+      end)
+
+    tools_map =
+      Enum.reduce(Map.get(state, :tool_sets, %{}), plugin_tools_map, fn {_source, tools}, acc ->
+        Enum.reduce(tools, acc, fn tool, t_acc ->
+          Map.put(t_acc, tool.name, tool)
+        end)
       end)
 
     %{state | tools_map: tools_map}

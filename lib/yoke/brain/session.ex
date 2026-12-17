@@ -3317,6 +3317,18 @@ defmodule Yoke.Brain.Session do
 
   @doc "Returns true if tool is a read-only tool allowed by default."
   def read_only_tool?(tool_name) when is_binary(tool_name) do
+    case PluginLoader.tool_metadata(tool_name) do
+      {:ok, %{read_only: ro}} when is_boolean(ro) ->
+        ro
+
+      _ ->
+        read_only_tool_by_name?(tool_name)
+    end
+  end
+
+  def read_only_tool?(_), do: false
+
+  defp read_only_tool_by_name?(tool_name) do
     tool_name in ~w(read_file read_files glob_search grep_search list_dir job_status view_file find_by_name search_web read_url_content inspect_file get_file) or
       String.starts_with?(tool_name, "read_") or
       String.starts_with?(tool_name, "glob_") or
@@ -3331,8 +3343,6 @@ defmodule Yoke.Brain.Session do
       String.ends_with?(tool_name, "_list") or
       String.ends_with?(tool_name, "_status")
   end
-
-  def read_only_tool?(_), do: false
 
   defp ragex_tool?(tool_name) when is_binary(tool_name) do
     String.starts_with?(tool_name, "mcp_ragex_") or

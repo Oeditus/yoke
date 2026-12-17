@@ -1404,6 +1404,16 @@ defmodule Yoke.CLI.Repl do
     :continue
   end
 
+  def handle_input("/integrations", _session_pid, _session_id) do
+    Yoke.CLI.Integrations.handle("")
+    :continue
+  end
+
+  def handle_input("/integrations " <> args, _session_pid, _session_id) do
+    Yoke.CLI.Integrations.handle(args)
+    :continue
+  end
+
   # Handle all variations of /mcp list, /mcp ls, /mcp
   def handle_input("/mcp list", session_pid, session_id),
     do: handle_mcp_list(session_pid, session_id)

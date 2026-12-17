@@ -35,6 +35,8 @@ defmodule Yoke.Hands.Executor do
     timeout_ms: nil,
     # When set, overrides the policy file's `allow_writes` for this executor.
     allow_writes: nil,
+    # When set, overrides the policy file's `allow_integrations` for this executor.
+    allow_integrations: nil,
     # Working directory used to locate `.yoke/policy.json` in `:ci` mode.
     cwd: nil
   ]
@@ -64,8 +66,8 @@ defmodule Yoke.Hands.Executor do
       Logger.info(format_execution_log(tool_name, args))
 
       case Yoke.Plugin.Loader.execute_tool(tool_name, args, :infinity) do
-        {:ok, result} -> {:ok, format_output(result)}
-        {:error, reason} -> {:error, reason}
+        {:ok, result} -> {:ok, redact_output(format_output(result))}
+        {:error, reason} -> {:error, redact_output(reason)}
       end
     end
   end
@@ -74,7 +76,8 @@ defmodule Yoke.Hands.Executor do
   # wall-clock timeout, and never able to mutate the checkout unless the
   # policy explicitly opts in.
   def execute(%__MODULE__{mode: :ci} = executor, tool_name, args) do
-    with :ok <- authorize_ci_write(tool_name, args, executor) do
+    with :ok <- authorize_ci_integration(tool_name, executor),
+         :ok <- authorize_ci_write(tool_name, args, executor) do
       run_ci_tool(executor, tool_name, args)
     end
   end
@@ -151,7 +154,15 @@ defmodule Yoke.Hands.Executor do
 
   def write_tool?(tool_name, _args) when is_binary(tool_name) do
     down = String.downcase(tool_name)
-    down in @write_tool_names or down in @shell_exec_tool_names
+
+    if down in @write_tool_names or down in @shell_exec_tool_names do
+      true
+    else
+      case Yoke.Plugin.Loader.tool_metadata(tool_name) do
+        {:ok, %{read_only: false}} -> true
+        _ -> false
+      end
+    end
   end
 
   def write_tool?(_, _), do: false
@@ -162,6 +173,38 @@ defmodule Yoke.Hands.Executor do
   @doc false
   def shell_write?(args) when is_map(args), do: Yoke.PlanGate.write_ish_bash?(args)
   def shell_write?(_), do: false
+
+  @doc """
+  Decides whether an integration tool call is permitted in `:ci` mode.
+
+  External integration tools are disabled in `:ci` unless `.yoke/policy.json`
+  sets `"allow_integrations": true` (or the executor overrides
+  `allow_integrations: true`).
+  """
+  @spec authorize_ci_integration(String.t(), %__MODULE__{}) :: :ok | {:error, String.t()}
+  def authorize_ci_integration(tool_name, %__MODULE__{} = executor) do
+    case Yoke.Plugin.Loader.tool_metadata(tool_name) do
+      {:ok, %{integration: integration}} when is_binary(integration) and integration != "" ->
+        if ci_integrations_allowed?(executor) do
+          :ok
+        else
+          {:error,
+           "[CI Hands] Refusing integration tool #{inspect(tool_name)} (integration #{inspect(integration)}): " <>
+             "integrations are disabled in CI unless .yoke/policy.json sets \"allow_integrations\": true."}
+        end
+
+      _ ->
+        :ok
+    end
+  end
+
+  defp ci_integrations_allowed?(%__MODULE__{allow_integrations: allow}) when is_boolean(allow),
+    do: allow
+
+  defp ci_integrations_allowed?(%__MODULE__{cwd: cwd}) when is_binary(cwd),
+    do: Yoke.Interaction.Policy.allow_integrations?(cwd)
+
+  defp ci_integrations_allowed?(_), do: Yoke.Interaction.Policy.allow_integrations?(".")
 
   @doc """
   Decides whether a write-capable call is permitted in `:ci` mode.
@@ -225,10 +268,13 @@ defmodule Yoke.Hands.Executor do
 
   defp invoke_local(tool_name, args) do
     case Yoke.Plugin.Loader.execute_tool(tool_name, args, :infinity) do
-      {:ok, result} -> {:ok, format_output(result)}
-      {:error, reason} -> {:error, reason}
+      {:ok, result} -> {:ok, redact_output(format_output(result))}
+      {:error, reason} -> {:error, redact_output(reason)}
     end
   end
+
+  defp redact_output(val) when is_binary(val), do: Yoke.Integration.Credentials.redact(val)
+  defp redact_output(other), do: other
 
   # Structured JSON-lines tool log. Written to stderr so it never pollutes the
   # command's own stdout (which may be piped into a report), and only when the
