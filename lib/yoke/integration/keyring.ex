@@ -78,12 +78,16 @@ defmodule Yoke.Integration.Keyring do
         ]
 
         case runner.("security", args, stderr_to_stdout: true) do
-          {_out, 0} -> :ok
-          {out, code} -> {:error, "macOS Keychain store failed (exit #{code}): #{String.trim(out)}"}
+          {_out, 0} ->
+            :ok
+
+          {out, code} ->
+            {:error, "macOS Keychain store failed (exit #{code}): #{String.trim(out)}"}
         end
 
       :none ->
-        {:error, "No OS keyring backend available (install `secret-tool` on Linux or use macOS Keychain)"}
+        {:error,
+         "No OS keyring backend available (install `secret-tool` on Linux or use macOS Keychain)"}
     end
   end
 
@@ -146,8 +150,11 @@ defmodule Yoke.Integration.Keyring do
         args = ["delete-generic-password", "-s", "yoke:#{integration_id}", "-a", key]
 
         case runner.("security", args, stderr_to_stdout: true) do
-          {_out, 0} -> :ok
-          {out, code} -> {:error, "macOS Keychain delete failed (exit #{code}): #{String.trim(out)}"}
+          {_out, 0} ->
+            :ok
+
+          {out, code} ->
+            {:error, "macOS Keychain delete failed (exit #{code}): #{String.trim(out)}"}
         end
 
       :none ->
@@ -169,7 +176,14 @@ defmodule Yoke.Integration.Keyring do
       exec = System.find_executable(cmd)
 
       if exec do
-        port = Port.open({:spawn_executable, exec}, [:binary, :exit_status, :stderr_to_stdout, args: args])
+        port =
+          Port.open({:spawn_executable, exec}, [
+            :binary,
+            :exit_status,
+            :stderr_to_stdout,
+            args: args
+          ])
+
         Port.command(port, stdin_data)
         Port.close(port)
         collect_port_output(port, [])

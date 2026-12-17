@@ -222,7 +222,9 @@ defmodule Yoke.Integration.Manager do
   @impl true
   def init(opts) do
     cwd = Path.expand(Keyword.get(opts, :cwd, File.cwd!()))
-    auto_load? = Keyword.get(opts, :auto_load, Application.get_env(:yoke, :auto_load_integrations, true))
+
+    auto_load? =
+      Keyword.get(opts, :auto_load, Application.get_env(:yoke, :auto_load_integrations, true))
 
     state = %{
       cwd: cwd,
@@ -468,8 +470,7 @@ defmodule Yoke.Integration.Manager do
           %{
             name: tool_name,
             description: Map.get(t, "description", "Remote MCP tool from #{id}"),
-            parameters:
-              Map.get(t, "inputSchema", %{"type" => "object", "properties" => %{}}),
+            parameters: Map.get(t, "inputSchema", %{"type" => "object", "properties" => %{}}),
             read_only: read_only?,
             integration: id,
             execute: fn args -> HTTPClient.call_tool(client, raw_name, args) end
@@ -769,7 +770,8 @@ defmodule Yoke.Integration.Manager do
         if integration_module?(mod) do
           {:ok, mod, "builtin:#{key}"}
         else
-          {:error, "Built-in module #{inspect(mod)} does not implement Yoke.Integration.Behaviour"}
+          {:error,
+           "Built-in module #{inspect(mod)} does not implement Yoke.Integration.Behaviour"}
         end
 
       :error ->
@@ -811,7 +813,8 @@ defmodule Yoke.Integration.Manager do
     end
   rescue
     ArgumentError ->
-      {:error, "Integration source '#{name}' not found (expected builtin:<id>, .ex/.exs path, or module name)"}
+      {:error,
+       "Integration source '#{name}' not found (expected builtin:<id>, .ex/.exs path, or module name)"}
   end
 
   defp compile_integration_file(path) do
@@ -858,8 +861,11 @@ defmodule Yoke.Integration.Manager do
   # ---------------------------------------------------------------------
 
   defp load_configured_entries(cwd) do
-    global_raw = Config.read_json_file(Config.global_config_path()) |> Map.get("integrations", %{})
-    local_raw = Config.read_json_file(Config.local_config_path(cwd)) |> Map.get("integrations", %{})
+    global_raw =
+      Config.read_json_file(Config.global_config_path()) |> Map.get("integrations", %{})
+
+    local_raw =
+      Config.read_json_file(Config.local_config_path(cwd)) |> Map.get("integrations", %{})
 
     global_raw = if is_map(global_raw), do: global_raw, else: %{}
     local_raw = if is_map(local_raw), do: local_raw, else: %{}
@@ -940,7 +946,10 @@ defmodule Yoke.Integration.Manager do
       existing
       |> Map.put("enabled", true)
       |> Map.put("source", source)
-      |> maybe_put_nonempty_map("credentials", Map.merge(Map.get(existing, "credentials", %{}), creds))
+      |> maybe_put_nonempty_map(
+        "credentials",
+        Map.merge(Map.get(existing, "credentials", %{}), creds)
+      )
       |> maybe_put_nonempty_map("options", Map.merge(Map.get(existing, "options", %{}), opts))
 
     updated = Map.put(cfg, "integrations", Map.put(integrations, id, entry))

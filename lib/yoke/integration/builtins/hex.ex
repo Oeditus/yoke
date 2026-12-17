@@ -81,7 +81,8 @@ defmodule Yoke.Integration.Builtins.Hex do
     [
       %{
         name: "hex_get_package",
-        description: "Fetch Hex.pm package metadata, latest versions, docs URL, and recent releases.",
+        description:
+          "Fetch Hex.pm package metadata, latest versions, docs URL, and recent releases.",
         read_only: true,
         parameters: %{
           type: "object",
@@ -100,7 +101,11 @@ defmodule Yoke.Integration.Builtins.Hex do
           type: "object",
           properties: %{
             query: %{type: "string", description: "Search query"},
-            sort: %{type: "string", description: "Sort order: downloads, recent_downloads, name, inserted_at, updated_at (default: recent_downloads)"}
+            sort: %{
+              type: "string",
+              description:
+                "Sort order: downloads, recent_downloads, name, inserted_at, updated_at (default: recent_downloads)"
+            }
           },
           required: ["query"]
         },
@@ -108,7 +113,8 @@ defmodule Yoke.Integration.Builtins.Hex do
       },
       %{
         name: "hex_get_release",
-        description: "Fetch detailed metadata, dependencies, and retirement status for a specific package release.",
+        description:
+          "Fetch detailed metadata, dependencies, and retirement status for a specific package release.",
         read_only: true,
         parameters: %{
           type: "object",
@@ -122,7 +128,8 @@ defmodule Yoke.Integration.Builtins.Hex do
       },
       %{
         name: "hex_check_retirements",
-        description: "Check whether a Hex package (or specific version) has any retired releases and why.",
+        description:
+          "Check whether a Hex package (or specific version) has any retired releases and why.",
         read_only: true,
         parameters: %{
           type: "object",
@@ -218,10 +225,17 @@ defmodule Yoke.Integration.Builtins.Hex do
 
   defp request(req, method, url, opts \\ []) do
     case Req.request(req, Keyword.merge([method: method, url: url], opts)) do
-      {:ok, %Req.Response{status: s, body: body}} when s in 200..299 -> {:ok, body}
-      {:ok, %Req.Response{status: s, body: %{"message" => m}}} -> {:error, "Hex.pm API error (HTTP #{s}): #{m}"}
-      {:ok, %Req.Response{status: s, body: b}} -> {:error, "Hex.pm API error (HTTP #{s}): #{inspect(b)}"}
-      {:error, e} -> {:error, "Hex.pm request failed: #{Exception.message(e)}"}
+      {:ok, %Req.Response{status: s, body: body}} when s in 200..299 ->
+        {:ok, body}
+
+      {:ok, %Req.Response{status: s, body: %{"message" => m}}} ->
+        {:error, "Hex.pm API error (HTTP #{s}): #{m}"}
+
+      {:ok, %Req.Response{status: s, body: b}} ->
+        {:error, "Hex.pm API error (HTTP #{s}): #{inspect(b)}"}
+
+      {:error, e} ->
+        {:error, "Hex.pm request failed: #{Exception.message(e)}"}
     end
   end
 

@@ -64,24 +64,34 @@ defmodule Yoke.Integration.Tier1BuiltinsTest do
       {:ok, vault: vault, state: state}
     end
 
-    test "health_check, search, read by wikilink, backlinks, tags, and daily note", %{state: state} do
+    test "health_check, search, read by wikilink, backlinks, tags, and daily note", %{
+      state: state
+    } do
       assert {:ok, msg} = Obsidian.health_check(state)
       assert msg =~ "3 markdown note(s)"
 
-      assert {:ok, search_json} = tool(Obsidian, state, "obsidian_search").execute.(%{"query" => "Supervision"})
+      assert {:ok, search_json} =
+               tool(Obsidian, state, "obsidian_search").execute.(%{"query" => "Supervision"})
+
       assert search_json =~ "ADR-001.md"
 
-      assert {:ok, note} = tool(Obsidian, state, "obsidian_read_note").execute.(%{"note" => "ADR-001"})
+      assert {:ok, note} =
+               tool(Obsidian, state, "obsidian_read_note").execute.(%{"note" => "ADR-001"})
+
       assert note =~ "OTP Supervision"
 
-      assert {:ok, backlinks} = tool(Obsidian, state, "obsidian_backlinks").execute.(%{"note" => "ADR-001"})
+      assert {:ok, backlinks} =
+               tool(Obsidian, state, "obsidian_backlinks").execute.(%{"note" => "ADR-001"})
+
       assert backlinks =~ "Session Lifecycle.md"
 
       assert {:ok, tags} = tool(Obsidian, state, "obsidian_list_tags").execute.(%{})
       assert tags =~ "architecture"
       assert tags =~ "otp"
 
-      assert {:ok, daily} = tool(Obsidian, state, "obsidian_daily_note").execute.(%{"date" => "2026-12-17"})
+      assert {:ok, daily} =
+               tool(Obsidian, state, "obsidian_daily_note").execute.(%{"date" => "2026-12-17"})
+
       assert daily =~ "Shipped integrations"
     end
 
@@ -98,7 +108,9 @@ defmodule Yoke.Integration.Tier1BuiltinsTest do
                  "content" => "Line 2"
                })
 
-      assert {:ok, content} = tool(Obsidian, state, "obsidian_read_note").execute.(%{"note" => "Notes/New.md"})
+      assert {:ok, content} =
+               tool(Obsidian, state, "obsidian_read_note").execute.(%{"note" => "Notes/New.md"})
+
       assert content =~ "Line 1\nLine 2"
 
       assert {:error, err} =
@@ -116,11 +128,20 @@ defmodule Yoke.Integration.Tier1BuiltinsTest do
       plug =
         json_plug(fn conn ->
           case {conn.method, conn.request_path} do
-            {"GET", "/user"} -> {200, %{"login" => "octocat"}}
-            {"GET", "/repos/org/app/issues/42"} -> {200, %{"number" => 42, "title" => "Fix bug"}}
-            {"GET", "/repos/org/app/issues/42/comments"} -> {200, [%{"body" => "Repro steps"}]}
-            {"GET", "/repos/org/app/actions/runs"} -> {200, %{"workflow_runs" => [%{"id" => 101, "conclusion" => "failure"}]}}
-            {"POST", "/repos/org/app/issues/42/comments"} -> {201, %{"id" => 999}}
+            {"GET", "/user"} ->
+              {200, %{"login" => "octocat"}}
+
+            {"GET", "/repos/org/app/issues/42"} ->
+              {200, %{"number" => 42, "title" => "Fix bug"}}
+
+            {"GET", "/repos/org/app/issues/42/comments"} ->
+              {200, [%{"body" => "Repro steps"}]}
+
+            {"GET", "/repos/org/app/actions/runs"} ->
+              {200, %{"workflow_runs" => [%{"id" => 101, "conclusion" => "failure"}]}}
+
+            {"POST", "/repos/org/app/issues/42/comments"} ->
+              {201, %{"id" => 999}}
           end
         end)
 
@@ -140,7 +161,12 @@ defmodule Yoke.Integration.Tier1BuiltinsTest do
       assert {:ok, ci} = tool(GitHub, state, "github_get_ci_logs").execute.(%{"branch" => "main"})
       assert ci =~ "failure"
 
-      assert {:ok, posted} = tool(GitHub, state, "github_add_comment").execute.(%{"number" => 42, "body" => "On it"})
+      assert {:ok, posted} =
+               tool(GitHub, state, "github_add_comment").execute.(%{
+                 "number" => 42,
+                 "body" => "On it"
+               })
+
       assert posted =~ "999"
     end
   end
@@ -150,11 +176,20 @@ defmodule Yoke.Integration.Tier1BuiltinsTest do
       plug =
         json_plug(fn conn ->
           case {conn.method, conn.request_path} do
-            {"GET", "/api/v4/user"} -> {200, %{"username" => "tanuki"}}
-            {"GET", "/api/v4/projects/grp%2Fapp/merge_requests/7"} -> {200, %{"iid" => 7, "title" => "Add auth"}}
-            {"GET", "/api/v4/projects/grp%2Fapp/merge_requests/7/notes"} -> {200, [%{"body" => "LGTM"}]}
-            {"GET", "/api/v4/projects/grp%2Fapp/jobs/55/trace"} -> {200, "FAIL: test_login"}
-            {"POST", "/api/v4/projects/grp%2Fapp/merge_requests/7/notes"} -> {201, %{"id" => 12}}
+            {"GET", "/api/v4/user"} ->
+              {200, %{"username" => "tanuki"}}
+
+            {"GET", "/api/v4/projects/grp%2Fapp/merge_requests/7"} ->
+              {200, %{"iid" => 7, "title" => "Add auth"}}
+
+            {"GET", "/api/v4/projects/grp%2Fapp/merge_requests/7/notes"} ->
+              {200, [%{"body" => "LGTM"}]}
+
+            {"GET", "/api/v4/projects/grp%2Fapp/jobs/55/trace"} ->
+              {200, "FAIL: test_login"}
+
+            {"POST", "/api/v4/projects/grp%2Fapp/merge_requests/7/notes"} ->
+              {201, %{"id" => 12}}
           end
         end)
 
@@ -169,9 +204,18 @@ defmodule Yoke.Integration.Tier1BuiltinsTest do
       assert {:ok, "Authenticated to GitLab as @tanuki"} = GitLab.health_check(state)
       assert {:ok, mr} = tool(GitLab, state, "gitlab_get_mr").execute.(%{"iid" => 7})
       assert mr =~ "Add auth"
-      assert {:ok, trace} = tool(GitLab, state, "gitlab_get_pipeline_logs").execute.(%{"job_id" => 55})
+
+      assert {:ok, trace} =
+               tool(GitLab, state, "gitlab_get_pipeline_logs").execute.(%{"job_id" => 55})
+
       assert trace == "FAIL: test_login"
-      assert {:ok, note} = tool(GitLab, state, "gitlab_add_mr_note").execute.(%{"iid" => 7, "body" => "Reviewed"})
+
+      assert {:ok, note} =
+               tool(GitLab, state, "gitlab_add_mr_note").execute.(%{
+                 "iid" => 7,
+                 "body" => "Reviewed"
+               })
+
       assert note =~ "12"
     end
   end
@@ -217,10 +261,24 @@ defmodule Yoke.Integration.Tier1BuiltinsTest do
       assert msg =~ "Jane"
       assert {:ok, issue} = tool(Jira, state, "jira_get_issue").execute.(%{"key" => "ENG-1"})
       assert issue =~ "Ship v2"
-      assert {:ok, res} = tool(Jira, state, "jira_search_jql").execute.(%{"jql" => "project = ENG"})
+
+      assert {:ok, res} =
+               tool(Jira, state, "jira_search_jql").execute.(%{"jql" => "project = ENG"})
+
       assert res =~ "ENG-1"
-      assert {:ok, _} = tool(Jira, state, "jira_add_comment").execute.(%{"key" => "ENG-1", "body" => "Done!"})
-      assert {:ok, trans} = tool(Jira, state, "jira_transition_issue").execute.(%{"key" => "ENG-1", "status_name" => "Done"})
+
+      assert {:ok, _} =
+               tool(Jira, state, "jira_add_comment").execute.(%{
+                 "key" => "ENG-1",
+                 "body" => "Done!"
+               })
+
+      assert {:ok, trans} =
+               tool(Jira, state, "jira_transition_issue").execute.(%{
+                 "key" => "ENG-1",
+                 "status_name" => "Done"
+               })
+
       assert trans =~ "transition 31"
     end
 
@@ -260,17 +318,25 @@ defmodule Yoke.Integration.Tier1BuiltinsTest do
         })
 
       assert {:ok, "Authenticated to Confluence as Jane"} = Confluence.health_check(state)
-      assert {:ok, search} = tool(Confluence, state, "confluence_search").execute.(%{"query" => "Auth"})
+
+      assert {:ok, search} =
+               tool(Confluence, state, "confluence_search").execute.(%{"query" => "Auth"})
+
       assert search =~ "Auth RFC"
-      assert {:ok, page} = tool(Confluence, state, "confluence_read_page").execute.(%{"page_id" => "100"})
+
+      assert {:ok, page} =
+               tool(Confluence, state, "confluence_read_page").execute.(%{"page_id" => "100"})
+
       assert page =~ "# Auth RFC"
       assert page =~ "Use OAuth2."
       refute page =~ "<p>"
+
       assert {:ok, created} =
                tool(Confluence, state, "confluence_create_page").execute.(%{
                  "title" => "New Spec",
                  "body_html" => "<p>Hello</p>"
                })
+
       assert created =~ "101"
     end
   end

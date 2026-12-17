@@ -50,11 +50,20 @@ defmodule Yoke.Integration.Tier2BuiltinsTest do
       assert {:ok, "Authenticated to Sentry organization 'acme'"} = Sentry.health_check(state)
       assert {:ok, issues} = tool(Sentry, state, "sentry_list_issues").execute.(%{})
       assert issues =~ "FunctionClauseError"
-      assert {:ok, issue} = tool(Sentry, state, "sentry_get_issue").execute.(%{"issue_id" => "5001"})
+
+      assert {:ok, issue} =
+               tool(Sentry, state, "sentry_get_issue").execute.(%{"issue_id" => "5001"})
+
       assert issue =~ "unresolved"
-      assert {:ok, ev} = tool(Sentry, state, "sentry_get_latest_event").execute.(%{"issue_id" => "5001"})
+
+      assert {:ok, ev} =
+               tool(Sentry, state, "sentry_get_latest_event").execute.(%{"issue_id" => "5001"})
+
       assert ev =~ "ev-1"
-      assert {:ok, resolved} = tool(Sentry, state, "sentry_resolve_issue").execute.(%{"issue_id" => "5001"})
+
+      assert {:ok, resolved} =
+               tool(Sentry, state, "sentry_resolve_issue").execute.(%{"issue_id" => "5001"})
+
       assert resolved =~ "resolved"
     end
   end
@@ -71,7 +80,8 @@ defmodule Yoke.Integration.Tier2BuiltinsTest do
               {200, %{"ok" => true, "channels" => [%{"id" => "C123", "name" => "engineering"}]}}
 
             "/api/conversations.replies" ->
-              {200, %{"ok" => true, "messages" => [%{"text" => "Root msg"}, %{"text" => "Reply 1"}]}}
+              {200,
+               %{"ok" => true, "messages" => [%{"text" => "Root msg"}, %{"text" => "Reply 1"}]}}
 
             "/api/search.messages" ->
               {200, %{"ok" => true, "messages" => %{"matches" => [%{"text" => "deploy failed"}]}}}
@@ -92,7 +102,9 @@ defmodule Yoke.Integration.Tier2BuiltinsTest do
           cwd: "."
         })
 
-      assert {:ok, "Authenticated to Slack workspace 'Acme' as @yokebot"} = Slack.health_check(state)
+      assert {:ok, "Authenticated to Slack workspace 'Acme' as @yokebot"} =
+               Slack.health_check(state)
+
       assert {:ok, chs} = tool(Slack, state, "slack_list_channels").execute.(%{})
       assert chs =~ "engineering"
 
@@ -101,10 +113,14 @@ defmodule Yoke.Integration.Tier2BuiltinsTest do
 
       assert thread =~ "Reply 1"
 
-      assert {:ok, search} = tool(Slack, state, "slack_search_messages").execute.(%{"query" => "deploy"})
+      assert {:ok, search} =
+               tool(Slack, state, "slack_search_messages").execute.(%{"query" => "deploy"})
+
       assert search =~ "deploy failed"
 
-      assert {:ok, posted} = tool(Slack, state, "slack_post_message").execute.(%{"text" => "PR merged!"})
+      assert {:ok, posted} =
+               tool(Slack, state, "slack_post_message").execute.(%{"text" => "PR merged!"})
+
       assert posted =~ "1700000000.000100"
 
       assert {:error, "Slack API error: channel_not_found"} =

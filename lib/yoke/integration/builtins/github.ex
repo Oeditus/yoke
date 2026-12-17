@@ -90,7 +90,10 @@ defmodule Yoke.Integration.Builtins.GitHub do
         parameters: %{
           type: "object",
           properties: %{
-            repo: %{type: "string", description: "\"owner/repo\" (optional if default_repo is set)"},
+            repo: %{
+              type: "string",
+              description: "\"owner/repo\" (optional if default_repo is set)"
+            },
             number: %{type: "integer", description: "Issue number"}
           },
           required: ["number"]
@@ -104,7 +107,10 @@ defmodule Yoke.Integration.Builtins.GitHub do
         parameters: %{
           type: "object",
           properties: %{
-            repo: %{type: "string", description: "\"owner/repo\" (optional if default_repo is set)"},
+            repo: %{
+              type: "string",
+              description: "\"owner/repo\" (optional if default_repo is set)"
+            },
             state: %{type: "string", description: "open, closed, or all (default: open)"},
             labels: %{type: "string", description: "Comma-separated label names"},
             per_page: %{type: "integer", description: "Results per page (default: 20)"}
@@ -120,7 +126,10 @@ defmodule Yoke.Integration.Builtins.GitHub do
         parameters: %{
           type: "object",
           properties: %{
-            repo: %{type: "string", description: "\"owner/repo\" (optional if default_repo is set)"},
+            repo: %{
+              type: "string",
+              description: "\"owner/repo\" (optional if default_repo is set)"
+            },
             number: %{type: "integer", description: "Pull request number"}
           },
           required: ["number"]
@@ -135,9 +144,15 @@ defmodule Yoke.Integration.Builtins.GitHub do
         parameters: %{
           type: "object",
           properties: %{
-            repo: %{type: "string", description: "\"owner/repo\" (optional if default_repo is set)"},
+            repo: %{
+              type: "string",
+              description: "\"owner/repo\" (optional if default_repo is set)"
+            },
             branch: %{type: "string", description: "Optional branch name to filter recent runs"},
-            run_id: %{type: "integer", description: "Optional specific workflow run ID to inspect jobs"}
+            run_id: %{
+              type: "integer",
+              description: "Optional specific workflow run ID to inspect jobs"
+            }
           },
           required: []
         },
@@ -150,7 +165,10 @@ defmodule Yoke.Integration.Builtins.GitHub do
         parameters: %{
           type: "object",
           properties: %{
-            repo: %{type: "string", description: "\"owner/repo\" (optional if default_repo is set)"},
+            repo: %{
+              type: "string",
+              description: "\"owner/repo\" (optional if default_repo is set)"
+            },
             title: %{type: "string", description: "Issue title"},
             body: %{type: "string", description: "Issue description in Markdown"},
             labels: %{type: "array", description: "Optional list of label strings"}
@@ -166,7 +184,10 @@ defmodule Yoke.Integration.Builtins.GitHub do
         parameters: %{
           type: "object",
           properties: %{
-            repo: %{type: "string", description: "\"owner/repo\" (optional if default_repo is set)"},
+            repo: %{
+              type: "string",
+              description: "\"owner/repo\" (optional if default_repo is set)"
+            },
             number: %{type: "integer", description: "Issue or PR number"},
             body: %{type: "string", description: "Comment text in Markdown"}
           },
@@ -272,17 +293,28 @@ defmodule Yoke.Integration.Builtins.GitHub do
 
   defp request(req, method, url, opts \\ []) do
     case Req.request(req, Keyword.merge([method: method, url: url], opts)) do
-      {:ok, %Req.Response{status: s, body: body}} when s in 200..299 -> {:ok, body}
-      {:ok, %Req.Response{status: s, body: %{"message" => m}}} -> {:error, "GitHub API error (HTTP #{s}): #{m}"}
-      {:ok, %Req.Response{status: s, body: b}} -> {:error, "GitHub API error (HTTP #{s}): #{inspect(b)}"}
-      {:error, e} -> {:error, "GitHub request failed: #{Exception.message(e)}"}
+      {:ok, %Req.Response{status: s, body: body}} when s in 200..299 ->
+        {:ok, body}
+
+      {:ok, %Req.Response{status: s, body: %{"message" => m}}} ->
+        {:error, "GitHub API error (HTTP #{s}): #{m}"}
+
+      {:ok, %Req.Response{status: s, body: b}} ->
+        {:error, "GitHub API error (HTTP #{s}): #{inspect(b)}"}
+
+      {:error, e} ->
+        {:error, "GitHub request failed: #{Exception.message(e)}"}
     end
   end
 
   defp resolve_repo(state, args) do
     case Map.get(args, "repo") || state.default_repo do
-      r when is_binary(r) and r != "" -> {:ok, String.trim(r)}
-      _ -> {:error, "Missing required parameter 'repo' (\"owner/repo\") and no default_repo configured"}
+      r when is_binary(r) and r != "" ->
+        {:ok, String.trim(r)}
+
+      _ ->
+        {:error,
+         "Missing required parameter 'repo' (\"owner/repo\") and no default_repo configured"}
     end
   end
 
@@ -299,7 +331,9 @@ defmodule Yoke.Integration.Builtins.GitHub do
 
   defp require_int(args, key) do
     case Map.get(args, key) do
-      n when is_integer(n) -> {:ok, n}
+      n when is_integer(n) ->
+        {:ok, n}
+
       s when is_binary(s) ->
         case Integer.parse(s) do
           {n, ""} -> {:ok, n}

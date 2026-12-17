@@ -21,9 +21,27 @@ defmodule Yoke.Integration.Builtins.Confluence do
   def config_schema do
     %{
       credentials: [
-        %{key: "base_url", env: "CONFLUENCE_BASE_URL", secret: false, required: true, doc: "Atlassian site URL (e.g. https://org.atlassian.net)"},
-        %{key: "email", env: "CONFLUENCE_EMAIL", secret: false, required: true, doc: "Atlassian account email"},
-        %{key: "api_token", env: "CONFLUENCE_API_TOKEN", secret: true, required: true, doc: "Atlassian API token"}
+        %{
+          key: "base_url",
+          env: "CONFLUENCE_BASE_URL",
+          secret: false,
+          required: true,
+          doc: "Atlassian site URL (e.g. https://org.atlassian.net)"
+        },
+        %{
+          key: "email",
+          env: "CONFLUENCE_EMAIL",
+          secret: false,
+          required: true,
+          doc: "Atlassian account email"
+        },
+        %{
+          key: "api_token",
+          env: "CONFLUENCE_API_TOKEN",
+          secret: true,
+          required: true,
+          doc: "Atlassian API token"
+        }
       ],
       options: [
         %{key: "default_space", default: nil, doc: "Optional default Confluence space key"}
@@ -77,8 +95,14 @@ defmodule Yoke.Integration.Builtins.Confluence do
         parameters: %{
           type: "object",
           properties: %{
-            cql: %{type: "string", description: "CQL query (e.g. \"type=page AND text ~ 'auth'\")"},
-            query: %{type: "string", description: "Simple text query (used when `cql` is omitted)"},
+            cql: %{
+              type: "string",
+              description: "CQL query (e.g. \"type=page AND text ~ 'auth'\")"
+            },
+            query: %{
+              type: "string",
+              description: "Simple text query (used when `cql` is omitted)"
+            },
             limit: %{type: "integer", description: "Max results (default: 15)"}
           },
           required: []
@@ -105,9 +129,15 @@ defmodule Yoke.Integration.Builtins.Confluence do
         parameters: %{
           type: "object",
           properties: %{
-            space_key: %{type: "string", description: "Confluence space key (optional if default_space is set)"},
+            space_key: %{
+              type: "string",
+              description: "Confluence space key (optional if default_space is set)"
+            },
             title: %{type: "string", description: "Page title"},
-            body_html: %{type: "string", description: "Page body in Confluence storage XHTML format"}
+            body_html: %{
+              type: "string",
+              description: "Page body in Confluence storage XHTML format"
+            }
           },
           required: ["title", "body_html"]
         },
@@ -189,10 +219,17 @@ defmodule Yoke.Integration.Builtins.Confluence do
 
   defp request(req, method, url, opts \\ []) do
     case Req.request(req, Keyword.merge([method: method, url: url], opts)) do
-      {:ok, %Req.Response{status: s, body: body}} when s in 200..299 -> {:ok, body}
-      {:ok, %Req.Response{status: s, body: %{"message" => m}}} -> {:error, "Confluence API error (HTTP #{s}): #{m}"}
-      {:ok, %Req.Response{status: s, body: b}} -> {:error, "Confluence API error (HTTP #{s}): #{inspect(b)}"}
-      {:error, e} -> {:error, "Confluence request failed: #{Exception.message(e)}"}
+      {:ok, %Req.Response{status: s, body: body}} when s in 200..299 ->
+        {:ok, body}
+
+      {:ok, %Req.Response{status: s, body: %{"message" => m}}} ->
+        {:error, "Confluence API error (HTTP #{s}): #{m}"}
+
+      {:ok, %Req.Response{status: s, body: b}} ->
+        {:error, "Confluence API error (HTTP #{s}): #{inspect(b)}"}
+
+      {:error, e} ->
+        {:error, "Confluence request failed: #{Exception.message(e)}"}
     end
   end
 

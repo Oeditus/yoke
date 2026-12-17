@@ -26,7 +26,10 @@ defmodule Yoke.Integration.FigmaTest do
 
   test "normalize_file_key extracts keys from raw keys and Figma URLs" do
     assert Figma.normalize_file_key("abc123XYZ") == "abc123XYZ"
-    assert Figma.normalize_file_key("https://www.figma.com/design/abc123XYZ/My-App?node-id=1-2") == "abc123XYZ"
+
+    assert Figma.normalize_file_key("https://www.figma.com/design/abc123XYZ/My-App?node-id=1-2") ==
+             "abc123XYZ"
+
     assert Figma.normalize_file_key("https://www.figma.com/file/def456/Legacy") == "def456"
     assert Figma.normalize_file_key("https://www.figma.com/board/ghi789/FigJam") == "ghi789"
     assert Figma.normalize_file_key("") == nil

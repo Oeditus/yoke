@@ -21,7 +21,8 @@ defmodule Yoke.Integration.Builtins.Database do
   def id, do: "db"
 
   @impl true
-  def description, do: "Read-only PostgreSQL / SQLite database inspector (tables, schema, query, explain)"
+  def description,
+    do: "Read-only PostgreSQL / SQLite database inspector (tables, schema, query, explain)"
 
   @impl true
   def config_schema do
@@ -86,7 +87,10 @@ defmodule Yoke.Integration.Builtins.Database do
         parameters: %{
           type: "object",
           properties: %{
-            table: %{type: "string", description: "Table name (optionally schema.table for Postgres)"}
+            table: %{
+              type: "string",
+              description: "Table name (optionally schema.table for Postgres)"
+            }
           },
           required: ["table"]
         },
@@ -107,7 +111,8 @@ defmodule Yoke.Integration.Builtins.Database do
       },
       %{
         name: "db_explain_query",
-        description: "Return the query execution plan (EXPLAIN) for a read-only SQL query without mutating data.",
+        description:
+          "Return the query execution plan (EXPLAIN) for a read-only SQL query without mutating data.",
         read_only: true,
         parameters: %{
           type: "object",
@@ -159,7 +164,10 @@ defmodule Yoke.Integration.Builtins.Database do
   end
 
   defp exec_list_tables(%{adapter: :sqlite} = state) do
-    run_sql(state, "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') ORDER BY name")
+    run_sql(
+      state,
+      "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') ORDER BY name"
+    )
   end
 
   defp exec_describe_table(state, args) do
@@ -209,7 +217,9 @@ defmodule Yoke.Integration.Builtins.Database do
   # ---------------------------------------------------------------------
 
   defp run_sql(%{adapter: :postgres, target: url, runner: runner}, sql) do
-    wrapped = "BEGIN TRANSACTION READ ONLY; #{String.trim_trailing(String.trim(sql), ";")}; ROLLBACK;"
+    wrapped =
+      "BEGIN TRANSACTION READ ONLY; #{String.trim_trailing(String.trim(sql), ";")}; ROLLBACK;"
+
     args = [url, "-v", "ON_ERROR_STOP=1", "-P", "pager=off", "-c", wrapped]
 
     case runner.("psql", args, stderr_to_stdout: true) do
@@ -250,7 +260,8 @@ defmodule Yoke.Integration.Builtins.Database do
         {:ok, :sqlite, Path.expand(trimmed)}
 
       true ->
-        {:error, "Unsupported database URL '#{trimmed}' (expected postgres://... or sqlite:///path/to/file.sqlite3)"}
+        {:error,
+         "Unsupported database URL '#{trimmed}' (expected postgres://... or sqlite:///path/to/file.sqlite3)"}
     end
   end
 

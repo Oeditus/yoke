@@ -108,7 +108,8 @@ defmodule Yoke.Integration.Builtins.Figma do
           properties: %{
             file_key: %{
               type: "string",
-              description: "Figma file key or full Figma file URL (optional if default_file_key is configured)"
+              description:
+                "Figma file key or full Figma file URL (optional if default_file_key is configured)"
             },
             depth: %{
               type: "integer",
@@ -342,8 +343,11 @@ defmodule Yoke.Integration.Builtins.Figma do
 
   defp resolve_file_key(state, args) do
     case normalize_file_key(Map.get(args, "file_key")) || state.default_file_key do
-      nil -> {:error, "Missing required parameter 'file_key' (and no default_file_key configured)"}
-      key -> {:ok, key}
+      nil ->
+        {:error, "Missing required parameter 'file_key' (and no default_file_key configured)"}
+
+      key ->
+        {:ok, key}
     end
   end
 
@@ -355,7 +359,13 @@ defmodule Yoke.Integration.Builtins.Figma do
   end
 
   defp normalize_ids(ids) when is_list(ids) do
-    joined = ids |> Enum.map(&to_string/1) |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == "")) |> Enum.join(",")
+    joined =
+      ids
+      |> Enum.map(&to_string/1)
+      |> Enum.map(&String.trim/1)
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.join(",")
+
     if joined == "", do: nil, else: joined
   end
 

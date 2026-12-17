@@ -15,15 +15,34 @@ defmodule Yoke.Integration.Builtins.Jira do
   def id, do: "jira"
 
   @impl true
-  def description, do: "Jira REST API v3 integration (get issue, JQL search, comments, transitions)"
+  def description,
+    do: "Jira REST API v3 integration (get issue, JQL search, comments, transitions)"
 
   @impl true
   def config_schema do
     %{
       credentials: [
-        %{key: "base_url", env: "JIRA_BASE_URL", secret: false, required: true, doc: "Atlassian site URL (e.g. https://org.atlassian.net)"},
-        %{key: "email", env: "JIRA_EMAIL", secret: false, required: true, doc: "Atlassian account email"},
-        %{key: "api_token", env: "JIRA_API_TOKEN", secret: true, required: true, doc: "Atlassian API token"}
+        %{
+          key: "base_url",
+          env: "JIRA_BASE_URL",
+          secret: false,
+          required: true,
+          doc: "Atlassian site URL (e.g. https://org.atlassian.net)"
+        },
+        %{
+          key: "email",
+          env: "JIRA_EMAIL",
+          secret: false,
+          required: true,
+          doc: "Atlassian account email"
+        },
+        %{
+          key: "api_token",
+          env: "JIRA_API_TOKEN",
+          secret: true,
+          required: true,
+          doc: "Atlassian API token"
+        }
       ],
       options: []
     }
@@ -93,7 +112,10 @@ defmodule Yoke.Integration.Builtins.Jira do
         parameters: %{
           type: "object",
           properties: %{
-            jql: %{type: "string", description: "JQL query string (e.g. \"project = ENG AND status != Done\")"},
+            jql: %{
+              type: "string",
+              description: "JQL query string (e.g. \"project = ENG AND status != Done\")"
+            },
             max_results: %{type: "integer", description: "Max issues to return (default: 20)"}
           },
           required: ["jql"]
@@ -102,7 +124,8 @@ defmodule Yoke.Integration.Builtins.Jira do
       },
       %{
         name: "jira_add_comment",
-        description: "Add a plain-text comment (wrapped in Atlassian Document Format) to a Jira issue.",
+        description:
+          "Add a plain-text comment (wrapped in Atlassian Document Format) to a Jira issue.",
         read_only: false,
         parameters: %{
           type: "object",
@@ -116,14 +139,19 @@ defmodule Yoke.Integration.Builtins.Jira do
       },
       %{
         name: "jira_transition_issue",
-        description: "Transition a Jira issue to a new status by transition_id or target status name.",
+        description:
+          "Transition a Jira issue to a new status by transition_id or target status name.",
         read_only: false,
         parameters: %{
           type: "object",
           properties: %{
             key: %{type: "string", description: "Jira issue key (e.g. \"ENG-123\")"},
             transition_id: %{type: "string", description: "Exact Jira transition ID"},
-            status_name: %{type: "string", description: "Target status name (resolved via GET /transitions if transition_id omitted)"}
+            status_name: %{
+              type: "string",
+              description:
+                "Target status name (resolved via GET /transitions if transition_id omitted)"
+            }
           },
           required: ["key"]
         },
@@ -184,10 +212,12 @@ defmodule Yoke.Integration.Builtins.Jira do
     end
   end
 
-  defp resolve_transition_id(_req, _key, %{"transition_id" => tid}) when is_binary(tid) and tid != "",
-    do: {:ok, tid}
+  defp resolve_transition_id(_req, _key, %{"transition_id" => tid})
+       when is_binary(tid) and tid != "",
+       do: {:ok, tid}
 
-  defp resolve_transition_id(req, key, %{"status_name" => name}) when is_binary(name) and name != "" do
+  defp resolve_transition_id(req, key, %{"status_name" => name})
+       when is_binary(name) and name != "" do
     target = String.downcase(String.trim(name))
 
     case request(req, :get, "/rest/api/3/issue/#{key}/transitions") do
@@ -213,11 +243,17 @@ defmodule Yoke.Integration.Builtins.Jira do
 
   defp request(req, method, url, opts \\ []) do
     case Req.request(req, Keyword.merge([method: method, url: url], opts)) do
-      {:ok, %Req.Response{status: s, body: body}} when s in 200..299 -> {:ok, body}
+      {:ok, %Req.Response{status: s, body: body}} when s in 200..299 ->
+        {:ok, body}
+
       {:ok, %Req.Response{status: s, body: %{"errorMessages" => msgs}}} when is_list(msgs) ->
         {:error, "Jira API error (HTTP #{s}): #{Enum.join(msgs, "; ")}"}
-      {:ok, %Req.Response{status: s, body: b}} -> {:error, "Jira API error (HTTP #{s}): #{inspect(b)}"}
-      {:error, e} -> {:error, "Jira request failed: #{Exception.message(e)}"}
+
+      {:ok, %Req.Response{status: s, body: b}} ->
+        {:error, "Jira API error (HTTP #{s}): #{inspect(b)}"}
+
+      {:error, e} ->
+        {:error, "Jira request failed: #{Exception.message(e)}"}
     end
   end
 

@@ -115,8 +115,14 @@ defmodule Yoke.Integration.Builtins.GitLab do
           type: "object",
           properties: %{
             project: %{type: "string", description: "Project path (\"group/repo\") or numeric ID"},
-            ref: %{type: "string", description: "Optional branch/tag ref to list recent pipelines"},
-            job_id: %{type: "integer", description: "Optional CI job ID to fetch its raw trace log"}
+            ref: %{
+              type: "string",
+              description: "Optional branch/tag ref to list recent pipelines"
+            },
+            job_id: %{
+              type: "integer",
+              description: "Optional CI job ID to fetch its raw trace log"
+            }
           },
           required: []
         },
@@ -206,10 +212,17 @@ defmodule Yoke.Integration.Builtins.GitLab do
 
   defp request(req, method, url, opts \\ []) do
     case Req.request(req, Keyword.merge([method: method, url: url], opts)) do
-      {:ok, %Req.Response{status: s, body: body}} when s in 200..299 -> {:ok, body}
-      {:ok, %Req.Response{status: s, body: %{"message" => m}}} -> {:error, "GitLab API error (HTTP #{s}): #{inspect(m)}"}
-      {:ok, %Req.Response{status: s, body: b}} -> {:error, "GitLab API error (HTTP #{s}): #{inspect(b)}"}
-      {:error, e} -> {:error, "GitLab request failed: #{Exception.message(e)}"}
+      {:ok, %Req.Response{status: s, body: body}} when s in 200..299 ->
+        {:ok, body}
+
+      {:ok, %Req.Response{status: s, body: %{"message" => m}}} ->
+        {:error, "GitLab API error (HTTP #{s}): #{inspect(m)}"}
+
+      {:ok, %Req.Response{status: s, body: b}} ->
+        {:error, "GitLab API error (HTTP #{s}): #{inspect(b)}"}
+
+      {:error, e} ->
+        {:error, "GitLab request failed: #{Exception.message(e)}"}
     end
   end
 

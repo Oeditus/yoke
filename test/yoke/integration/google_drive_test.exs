@@ -42,7 +42,10 @@ defmodule Yoke.Integration.GoogleDriveTest do
     {:ok, state} =
       init_gdrive(fn conn ->
         assert conn.request_path == "/drive/v3/about"
-        assert Plug.Conn.get_req_header(conn, "authorization") == ["Bearer ya29.test_drive_token_123"]
+
+        assert Plug.Conn.get_req_header(conn, "authorization") == [
+                 "Bearer ya29.test_drive_token_123"
+               ]
 
         {200, "application/json",
          %{"user" => %{"displayName" => "Ada Lovelace", "emailAddress" => "ada@example.com"}}}
@@ -60,7 +63,15 @@ defmodule Yoke.Integration.GoogleDriveTest do
         assert params["q"] =~ "Spec"
 
         {200, "application/json",
-         %{"files" => [%{"id" => "file_1", "name" => "Design Spec", "mimeType" => "application/vnd.google-apps.document"}]}}
+         %{
+           "files" => [
+             %{
+               "id" => "file_1",
+               "name" => "Design Spec",
+               "mimeType" => "application/vnd.google-apps.document"
+             }
+           ]
+         }}
       end)
 
     tool = Enum.find(GoogleDrive.tools(state), &(&1.name == "gdrive_search"))
@@ -74,13 +85,18 @@ defmodule Yoke.Integration.GoogleDriveTest do
         case {conn.request_path, conn.query_string} do
           {"/drive/v3/files/doc_1", "fields=id%2Cname%2CmimeType"} ->
             {200, "application/json",
-             %{"id" => "doc_1", "name" => "PRD", "mimeType" => "application/vnd.google-apps.document"}}
+             %{
+               "id" => "doc_1",
+               "name" => "PRD",
+               "mimeType" => "application/vnd.google-apps.document"
+             }}
 
           {"/drive/v3/files/doc_1/export", "mimeType=text%2Fplain"} ->
             {200, "text/plain", "Exported Google Doc contents"}
 
           {"/drive/v3/files/txt_1", "fields=id%2Cname%2CmimeType"} ->
-            {200, "application/json", %{"id" => "txt_1", "name" => "notes.md", "mimeType" => "text/markdown"}}
+            {200, "application/json",
+             %{"id" => "txt_1", "name" => "notes.md", "mimeType" => "text/markdown"}}
 
           {"/drive/v3/files/txt_1", "alt=media"} ->
             {200, "text/markdown", "# Raw markdown file"}
@@ -134,8 +150,12 @@ defmodule Yoke.Integration.GoogleDriveTest do
           {200, "application/json", %{"access_token" => "sa_exchanged_token_777"}}
 
         "/drive/v3/about" ->
-          assert Plug.Conn.get_req_header(conn, "authorization") == ["Bearer sa_exchanged_token_777"]
-          {200, "application/json", %{"user" => %{"emailAddress" => "yoke-bot@test-proj.iam.gserviceaccount.com"}}}
+          assert Plug.Conn.get_req_header(conn, "authorization") == [
+                   "Bearer sa_exchanged_token_777"
+                 ]
+
+          {200, "application/json",
+           %{"user" => %{"emailAddress" => "yoke-bot@test-proj.iam.gserviceaccount.com"}}}
       end
     end
 

@@ -22,7 +22,13 @@ defmodule Yoke.Integration.Builtins.Slack do
   def config_schema do
     %{
       credentials: [
-        %{key: "bot_token", env: "SLACK_BOT_TOKEN", secret: true, required: true, doc: "Slack Bot or User OAuth Token (xoxb-... or xoxp-...)"}
+        %{
+          key: "bot_token",
+          env: "SLACK_BOT_TOKEN",
+          secret: true,
+          required: true,
+          doc: "Slack Bot or User OAuth Token (xoxb-... or xoxp-...)"
+        }
       ],
       options: [
         %{key: "default_channel", default: nil, doc: "Optional default Slack channel ID"},
@@ -76,7 +82,10 @@ defmodule Yoke.Integration.Builtins.Slack do
         parameters: %{
           type: "object",
           properties: %{
-            types: %{type: "string", description: "Channel types (default: \"public_channel,private_channel\")"},
+            types: %{
+              type: "string",
+              description: "Channel types (default: \"public_channel,private_channel\")"
+            },
             limit: %{type: "integer", description: "Max channels to return (default: 50)"}
           },
           required: []
@@ -85,13 +94,20 @@ defmodule Yoke.Integration.Builtins.Slack do
       },
       %{
         name: "slack_read_thread",
-        description: "Read messages in a Slack thread (or recent channel history if thread_ts is omitted).",
+        description:
+          "Read messages in a Slack thread (or recent channel history if thread_ts is omitted).",
         read_only: true,
         parameters: %{
           type: "object",
           properties: %{
-            channel: %{type: "string", description: "Slack channel ID (optional if default_channel is set)"},
-            thread_ts: %{type: "string", description: "Optional parent message timestamp (ts) to read thread replies"},
+            channel: %{
+              type: "string",
+              description: "Slack channel ID (optional if default_channel is set)"
+            },
+            thread_ts: %{
+              type: "string",
+              description: "Optional parent message timestamp (ts) to read thread replies"
+            },
             limit: %{type: "integer", description: "Max messages (default: 30)"}
           },
           required: []
@@ -119,9 +135,15 @@ defmodule Yoke.Integration.Builtins.Slack do
         parameters: %{
           type: "object",
           properties: %{
-            channel: %{type: "string", description: "Slack channel ID (optional if default_channel is set)"},
+            channel: %{
+              type: "string",
+              description: "Slack channel ID (optional if default_channel is set)"
+            },
             text: %{type: "string", description: "Message text (Slack mrkdwn)"},
-            thread_ts: %{type: "string", description: "Optional parent timestamp to reply in a thread"}
+            thread_ts: %{
+              type: "string",
+              description: "Optional parent timestamp to reply in a thread"
+            }
           },
           required: ["text"]
         },

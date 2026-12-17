@@ -32,11 +32,14 @@ defmodule Yoke.Integration.CredentialsTest do
     project_dir: project_dir,
     global_creds: global_creds
   } do
-    assert {:ok, ^global_creds} = Credentials.put("figma", "access_token", "global_secret_123", scope: :global)
+    assert {:ok, ^global_creds} =
+             Credentials.put("figma", "access_token", "global_secret_123", scope: :global)
+
     {:ok, %{mode: mode}} = File.stat(global_creds)
     assert Bitwise.band(mode, 0o777) == 0o600
 
-    assert {:ok, "global_secret_123"} = Credentials.fetch_secret("figma", "access_token", project_dir)
+    assert {:ok, "global_secret_123"} =
+             Credentials.fetch_secret("figma", "access_token", project_dir)
 
     assert {:ok, local_path} =
              Credentials.put("figma", "access_token", "project_secret_456",
@@ -47,10 +50,13 @@ defmodule Yoke.Integration.CredentialsTest do
     {:ok, %{mode: local_mode}} = File.stat(local_path)
     assert Bitwise.band(local_mode, 0o777) == 0o600
 
-    assert {:ok, "project_secret_456"} = Credentials.fetch_secret("figma", "access_token", project_dir)
+    assert {:ok, "project_secret_456"} =
+             Credentials.fetch_secret("figma", "access_token", project_dir)
 
     assert :ok = Credentials.delete("figma", "access_token", scope: :project, cwd: project_dir)
-    assert {:ok, "global_secret_123"} = Credentials.fetch_secret("figma", "access_token", project_dir)
+
+    assert {:ok, "global_secret_123"} =
+             Credentials.fetch_secret("figma", "access_token", project_dir)
   end
 
   test "resolves env:, secret:, file:, and inline interpolations", %{
@@ -68,7 +74,9 @@ defmodule Yoke.Integration.CredentialsTest do
 
     secret_file = Path.join(tmp, "sa.key")
     File.write!(secret_file, "  file_secret_999\n")
-    assert {:ok, "file_secret_999"} = Credentials.resolve_value("file:#{secret_file}", project_dir)
+
+    assert {:ok, "file_secret_999"} =
+             Credentials.resolve_value("file:#{secret_file}", project_dir)
 
     assert {:ok, "Bearer env_secret_abc / stored_tok_xyz"} =
              Credentials.resolve_value(
@@ -77,9 +85,10 @@ defmodule Yoke.Integration.CredentialsTest do
              )
   end
 
-  test "resolves schema with env fallback, option defaults, and registers secrets for redaction", %{
-    project_dir: project_dir
-  } do
+  test "resolves schema with env fallback, option defaults, and registers secrets for redaction",
+       %{
+         project_dir: project_dir
+       } do
     env_key = "YOKE_SCHEMA_TOKEN_#{System.unique_integer([:positive])}"
     System.put_env(env_key, "super_secret_token_value")
     on_exit(fn -> System.delete_env(env_key) end)

@@ -22,7 +22,13 @@ defmodule Yoke.Integration.ManagerTest do
     prev_int_dir = Application.get_env(:yoke, :global_integrations_dir)
 
     Application.put_env(:yoke, :global_config_path, Path.join(global_dir, "config.json"))
-    Application.put_env(:yoke, :global_credentials_path, Path.join(global_dir, "credentials.json"))
+
+    Application.put_env(
+      :yoke,
+      :global_credentials_path,
+      Path.join(global_dir, "credentials.json")
+    )
+
     Application.put_env(:yoke, :global_integrations_dir, global_int_dir)
     Credentials.clear_secrets()
 
@@ -40,11 +46,7 @@ defmodule Yoke.Integration.ManagerTest do
       File.rm_rf!(tmp)
     end)
 
-    {:ok,
-     tmp: tmp,
-     mgr: mgr,
-     project_dir: project_dir,
-     global_int_dir: global_int_dir}
+    {:ok, tmp: tmp, mgr: mgr, project_dir: project_dir, global_int_dir: global_int_dir}
   end
 
   defp restore_env(key, nil), do: Application.delete_env(:yoke, key)
@@ -159,17 +161,22 @@ defmodule Yoke.Integration.ManagerTest do
 
     # Muting per-project disables it and unregisters its tools
     assert {:ok, disabled} =
-             Manager.set_enabled("echo_int", false, scope: :project, cwd: project_dir, server: mgr)
+             Manager.set_enabled("echo_int", false,
+               scope: :project,
+               cwd: project_dir,
+               server: mgr
+             )
 
     assert disabled.status == :disabled
     assert PluginLoader.tool_metadata("echo_int_read") == :error
   end
 
-  test "CI mode blocks integration tools by default and respects allow_integrations + allow_writes", %{
-    mgr: mgr,
-    project_dir: project_dir,
-    global_int_dir: global_int_dir
-  } do
+  test "CI mode blocks integration tools by default and respects allow_integrations + allow_writes",
+       %{
+         mgr: mgr,
+         project_dir: project_dir,
+         global_int_dir: global_int_dir
+       } do
     src = Path.join(global_int_dir, "secret_int.exs")
     write_sample_integration(src, "SecretIntMod1", "secret_int", "ci")
 
@@ -187,13 +194,25 @@ defmodule Yoke.Integration.ManagerTest do
     assert msg =~ "allow_integrations"
 
     # Opt in to integrations, still read-only: read tool works, write tool is refused
-    ci_int_ro = %Executor{mode: :ci, cwd: project_dir, allow_integrations: true, allow_writes: false}
+    ci_int_ro = %Executor{
+      mode: :ci,
+      cwd: project_dir,
+      allow_integrations: true,
+      allow_writes: false
+    }
+
     assert {:ok, "ci:hi"} = Executor.execute(ci_int_ro, "secret_int_read", %{"msg" => "hi"})
     assert {:error, write_msg} = Executor.execute(ci_int_ro, "secret_int_write", %{"msg" => "hi"})
     assert write_msg =~ "allow_writes"
 
     # Opt in to both integrations and writes: write tool works and redacts secret
-    ci_int_rw = %Executor{mode: :ci, cwd: project_dir, allow_integrations: true, allow_writes: true}
+    ci_int_rw = %Executor{
+      mode: :ci,
+      cwd: project_dir,
+      allow_integrations: true,
+      allow_writes: true
+    }
+
     assert {:ok, "wrote hi with [REDACTED]"} =
              Executor.execute(ci_int_rw, "secret_int_write", %{"msg" => "hi"})
   end

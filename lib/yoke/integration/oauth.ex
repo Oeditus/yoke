@@ -349,7 +349,12 @@ defmodule Yoke.Integration.OAuth do
             {:error, "OAuth state mismatch (possible CSRF)"}
 
           nonblank?(Map.get(params, "code")) ->
-            send_http_html(sock, 200, "Yoke authorization complete! You may close this browser tab.")
+            send_http_html(
+              sock,
+              200,
+              "Yoke authorization complete! You may close this browser tab."
+            )
+
             {:ok, params["code"]}
 
           true ->
@@ -397,7 +402,10 @@ defmodule Yoke.Integration.OAuth do
 
   defp register_token_secrets(tokens) do
     if is_binary(tokens["access_token"]), do: Credentials.register_secret(tokens["access_token"])
-    if is_binary(tokens["refresh_token"]), do: Credentials.register_secret(tokens["refresh_token"])
+
+    if is_binary(tokens["refresh_token"]),
+      do: Credentials.register_secret(tokens["refresh_token"])
+
     :ok
   end
 

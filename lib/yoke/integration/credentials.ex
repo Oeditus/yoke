@@ -114,7 +114,10 @@ defmodule Yoke.Integration.Credentials do
 
           k when is_binary(k) ->
             ns = current |> Map.get(integration_id, %{}) |> Map.delete(k)
-            if map_size(ns) == 0, do: Map.delete(current, integration_id), else: Map.put(current, integration_id, ns)
+
+            if map_size(ns) == 0,
+              do: Map.delete(current, integration_id),
+              else: Map.put(current, integration_id, ns)
         end
 
       case Config.write_json_atomic(path, updated) do
@@ -198,8 +201,11 @@ defmodule Yoke.Integration.Credentials do
       |> expand_file_path(cwd)
 
     case File.read(expanded) do
-      {:ok, content} -> {:ok, String.trim(content)}
-      {:error, reason} -> {:error, "Could not read credential file #{expanded}: #{inspect(reason)}"}
+      {:ok, content} ->
+        {:ok, String.trim(content)}
+
+      {:error, reason} ->
+        {:error, "Could not read credential file #{expanded}: #{inspect(reason)}"}
     end
   end
 

@@ -47,12 +47,24 @@ defmodule Yoke.Integration.Tier3BuiltinsTest do
       assert msg =~ "postgres"
       assert {:ok, tables} = tool(Database, state, "db_list_tables").execute.(%{})
       assert tables =~ "users"
-      assert {:ok, cols} = tool(Database, state, "db_describe_table").execute.(%{"table" => "users"})
+
+      assert {:ok, cols} =
+               tool(Database, state, "db_describe_table").execute.(%{"table" => "users"})
+
       assert cols =~ "bigint"
-      assert {:ok, plan} = tool(Database, state, "db_explain_query").execute.(%{"sql" => "SELECT * FROM users"})
+
+      assert {:ok, plan} =
+               tool(Database, state, "db_explain_query").execute.(%{
+                 "sql" => "SELECT * FROM users"
+               })
+
       assert plan =~ "Seq Scan"
 
-      assert {:error, err} = tool(Database, state, "db_describe_table").execute.(%{"table" => "users; DROP TABLE x"})
+      assert {:error, err} =
+               tool(Database, state, "db_describe_table").execute.(%{
+                 "table" => "users; DROP TABLE x"
+               })
+
       assert err =~ "Invalid table identifier"
     end
 
@@ -86,7 +98,9 @@ defmodule Yoke.Integration.Tier3BuiltinsTest do
                  "name" => "req",
                  "latest_version" => "0.7.5",
                  "latest_stable_version" => "0.7.5",
-                 "retirements" => %{"0.1.0" => %{"reason" => "deprecated", "message" => "Upgrade"}}
+                 "retirements" => %{
+                   "0.1.0" => %{"reason" => "deprecated", "message" => "Upgrade"}
+                 }
                }}
 
             "/api/packages" ->
@@ -102,7 +116,11 @@ defmodule Yoke.Integration.Tier3BuiltinsTest do
                ]}
 
             "/api/packages/req/releases/0.7.5" ->
-              {200, %{"version" => "0.7.5", "requirements" => %{"finch" => %{"requirement" => "~> 0.17"}}}}
+              {200,
+               %{
+                 "version" => "0.7.5",
+                 "requirements" => %{"finch" => %{"requirement" => "~> 0.17"}}
+               }}
           end
 
         conn
@@ -125,14 +143,24 @@ defmodule Yoke.Integration.Tier3BuiltinsTest do
       assert {:ok, pkg} = tool(Hex, state, "hex_get_package").execute.(%{"name" => "req"})
       assert pkg =~ "0.7.5"
 
-      assert {:ok, search} = tool(Hex, state, "hex_search_packages").execute.(%{"query" => "http"})
+      assert {:ok, search} =
+               tool(Hex, state, "hex_search_packages").execute.(%{"query" => "http"})
+
       assert search =~ "Batteries-included HTTP client"
 
-      assert {:ok, rel} = tool(Hex, state, "hex_get_release").execute.(%{"name" => "req", "version" => "0.7.5"})
+      assert {:ok, rel} =
+               tool(Hex, state, "hex_get_release").execute.(%{
+                 "name" => "req",
+                 "version" => "0.7.5"
+               })
+
       assert rel =~ "finch"
 
       assert {:ok, ret} =
-               tool(Hex, state, "hex_check_retirements").execute.(%{"name" => "req", "version" => "0.1.0"})
+               tool(Hex, state, "hex_check_retirements").execute.(%{
+                 "name" => "req",
+                 "version" => "0.1.0"
+               })
 
       assert ret =~ "\"retired\": true"
       assert ret =~ "deprecated"

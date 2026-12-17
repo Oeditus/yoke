@@ -18,7 +18,8 @@ defmodule Yoke.Integration.Builtins.Obsidian do
   def id, do: "obsidian"
 
   @impl true
-  def description, do: "Local Obsidian vault integration (search, notes, backlinks, tags, daily notes)"
+  def description,
+    do: "Local Obsidian vault integration (search, notes, backlinks, tags, daily notes)"
 
   @impl true
   def config_schema do
@@ -103,7 +104,8 @@ defmodule Yoke.Integration.Builtins.Obsidian do
           properties: %{
             note: %{
               type: "string",
-              description: "Relative path (e.g. \"Architecture/ADR-001.md\") or note title (e.g. \"ADR-001\")"
+              description:
+                "Relative path (e.g. \"Architecture/ADR-001.md\") or note title (e.g. \"ADR-001\")"
             }
           },
           required: ["note"]
@@ -125,7 +127,8 @@ defmodule Yoke.Integration.Builtins.Obsidian do
       },
       %{
         name: "obsidian_list_tags",
-        description: "List all tags (from YAML frontmatter and inline #tags) across the vault with counts.",
+        description:
+          "List all tags (from YAML frontmatter and inline #tags) across the vault with counts.",
         read_only: true,
         parameters: %{type: "object", properties: %{}, required: []},
         execute: fn _args -> exec_list_tags(state) end
@@ -137,7 +140,10 @@ defmodule Yoke.Integration.Builtins.Obsidian do
         parameters: %{
           type: "object",
           properties: %{
-            date: %{type: "string", description: "Optional ISO date YYYY-MM-DD (defaults to today)"}
+            date: %{
+              type: "string",
+              description: "Optional ISO date YYYY-MM-DD (defaults to today)"
+            }
           },
           required: []
         },
@@ -159,12 +165,16 @@ defmodule Yoke.Integration.Builtins.Obsidian do
       },
       %{
         name: "obsidian_append_note",
-        description: "Append Markdown content to an existing (or new) note in the Obsidian vault.",
+        description:
+          "Append Markdown content to an existing (or new) note in the Obsidian vault.",
         read_only: false,
         parameters: %{
           type: "object",
           properties: %{
-            path: %{type: "string", description: "Vault-relative path (e.g. \"Daily/2026-12-17.md\")"},
+            path: %{
+              type: "string",
+              description: "Vault-relative path (e.g. \"Daily/2026-12-17.md\")"
+            },
             content: %{type: "string", description: "Markdown text to append"}
           },
           required: ["path", "content"]

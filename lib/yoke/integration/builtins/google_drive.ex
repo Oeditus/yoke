@@ -196,7 +196,8 @@ defmodule Yoke.Integration.Builtins.GoogleDrive do
           properties: %{
             query: %{
               type: "string",
-              description: "Raw Google Drive API v3 query string (e.g. \"mimeType='application/pdf'\")"
+              description:
+                "Raw Google Drive API v3 query string (e.g. \"mimeType='application/pdf'\")"
             },
             name: %{
               type: "string",
@@ -224,7 +225,8 @@ defmodule Yoke.Integration.Builtins.GoogleDrive do
           properties: %{
             folder_id: %{
               type: "string",
-              description: "Google Drive folder ID (defaults to configured default_folder_id or 'root')"
+              description:
+                "Google Drive folder ID (defaults to configured default_folder_id or 'root')"
             },
             page_size: %{
               type: "integer",
@@ -237,7 +239,8 @@ defmodule Yoke.Integration.Builtins.GoogleDrive do
       },
       %{
         name: "gdrive_get_file_metadata",
-        description: "Fetch metadata (name, mimeType, size, modifiedTime, webViewLink) for a Google Drive file.",
+        description:
+          "Fetch metadata (name, mimeType, size, modifiedTime, webViewLink) for a Google Drive file.",
         read_only: true,
         parameters: %{
           type: "object",
@@ -462,7 +465,8 @@ defmodule Yoke.Integration.Builtins.GoogleDrive do
           {:ok, token}
 
         {:ok, %Req.Response{status: status, body: body}} ->
-          {:error, "Google Service Account token exchange failed (HTTP #{status}): #{inspect(body)}"}
+          {:error,
+           "Google Service Account token exchange failed (HTTP #{status}): #{inspect(body)}"}
 
         {:error, exception} ->
           {:error, "Google Service Account request failed: #{Exception.message(exception)}"}
@@ -478,8 +482,11 @@ defmodule Yoke.Integration.Builtins.GoogleDrive do
         {:ok, trimmed}
       else
         case File.read(Path.expand(trimmed)) do
-          {:ok, content} -> {:ok, content}
-          {:error, reason} -> {:error, "Could not read service account file #{trimmed}: #{inspect(reason)}"}
+          {:ok, content} ->
+            {:ok, content}
+
+          {:error, reason} ->
+            {:error, "Could not read service account file #{trimmed}: #{inspect(reason)}"}
         end
       end
 

@@ -16,13 +16,20 @@ defmodule Yoke.Integration.Builtins.Sentry do
   def id, do: "sentry"
 
   @impl true
-  def description, do: "Sentry error-tracking integration (issues, latest event stack traces, resolve)"
+  def description,
+    do: "Sentry error-tracking integration (issues, latest event stack traces, resolve)"
 
   @impl true
   def config_schema do
     %{
       credentials: [
-        %{key: "auth_token", env: "SENTRY_AUTH_TOKEN", secret: true, required: true, doc: "Sentry User or Organization Auth Token"}
+        %{
+          key: "auth_token",
+          env: "SENTRY_AUTH_TOKEN",
+          secret: true,
+          required: true,
+          doc: "Sentry User or Organization Auth Token"
+        }
       ],
       options: [
         %{key: "organization", default: nil, doc: "Sentry organization slug"},
@@ -80,9 +87,15 @@ defmodule Yoke.Integration.Builtins.Sentry do
         parameters: %{
           type: "object",
           properties: %{
-            organization: %{type: "string", description: "Organization slug (optional if configured)"},
+            organization: %{
+              type: "string",
+              description: "Organization slug (optional if configured)"
+            },
             project: %{type: "string", description: "Project slug (optional if configured)"},
-            query: %{type: "string", description: "Sentry search query (default: \"is:unresolved\")"},
+            query: %{
+              type: "string",
+              description: "Sentry search query (default: \"is:unresolved\")"
+            },
             limit: %{type: "integer", description: "Max issues (default: 15)"}
           },
           required: []
@@ -104,7 +117,8 @@ defmodule Yoke.Integration.Builtins.Sentry do
       },
       %{
         name: "sentry_get_latest_event",
-        description: "Fetch the latest event (stack trace, tags, breadcrumbs) for a Sentry issue ID.",
+        description:
+          "Fetch the latest event (stack trace, tags, breadcrumbs) for a Sentry issue ID.",
         read_only: true,
         parameters: %{
           type: "object",
@@ -139,7 +153,8 @@ defmodule Yoke.Integration.Builtins.Sentry do
 
     cond do
       not nonblank?(org) ->
-        {:error, "Missing Sentry 'organization' (set options.organization, SENTRY_ORG, or pass organization arg)"}
+        {:error,
+         "Missing Sentry 'organization' (set options.organization, SENTRY_ORG, or pass organization arg)"}
 
       nonblank?(proj) ->
         case request(state.req, :get, "/projects/#{org}/#{proj}/issues/",
@@ -175,17 +190,25 @@ defmodule Yoke.Integration.Builtins.Sentry do
 
   defp exec_resolve_issue(%{req: req}, args) do
     with {:ok, issue_id} <- require_nonblank(args, "issue_id"),
-         {:ok, body} <- request(req, :put, "/issues/#{issue_id}/", json: %{"status" => "resolved"}) do
+         {:ok, body} <-
+           request(req, :put, "/issues/#{issue_id}/", json: %{"status" => "resolved"}) do
       encode_json(body)
     end
   end
 
   defp request(req, method, url, opts \\ []) do
     case Req.request(req, Keyword.merge([method: method, url: url], opts)) do
-      {:ok, %Req.Response{status: s, body: body}} when s in 200..299 -> {:ok, body}
-      {:ok, %Req.Response{status: s, body: %{"detail" => d}}} -> {:error, "Sentry API error (HTTP #{s}): #{d}"}
-      {:ok, %Req.Response{status: s, body: b}} -> {:error, "Sentry API error (HTTP #{s}): #{inspect(b)}"}
-      {:error, e} -> {:error, "Sentry request failed: #{Exception.message(e)}"}
+      {:ok, %Req.Response{status: s, body: body}} when s in 200..299 ->
+        {:ok, body}
+
+      {:ok, %Req.Response{status: s, body: %{"detail" => d}}} ->
+        {:error, "Sentry API error (HTTP #{s}): #{d}"}
+
+      {:ok, %Req.Response{status: s, body: b}} ->
+        {:error, "Sentry API error (HTTP #{s}): #{inspect(b)}"}
+
+      {:error, e} ->
+        {:error, "Sentry request failed: #{Exception.message(e)}"}
     end
   end
 
