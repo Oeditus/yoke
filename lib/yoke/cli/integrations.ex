@@ -8,6 +8,7 @@ defmodule Yoke.CLI.Integrations do
   """
 
   alias Yoke.CLI.Formatter
+  alias Yoke.CLI.IntegrationSetup
   alias Yoke.Integration.Credentials
   alias Yoke.Integration.Manager
 
@@ -28,6 +29,7 @@ defmodule Yoke.CLI.Integrations do
       [] -> list_integrations(opts)
       ["list"] -> list_integrations(opts)
       ["ls"] -> list_integrations(opts)
+      ["setup" | rest] -> IntegrationSetup.run(rest, opts)
       ["add" | rest] -> add_integration(rest, opts)
       ["auth" | rest] -> auth_integration(rest, opts)
       ["test", id] -> test_integration(id, opts)
@@ -62,7 +64,7 @@ defmodule Yoke.CLI.Integrations do
 
         - Available built-ins: #{Enum.map_join(builtins, ", ", &"`#{&1}`")}
         - Remote HTTP MCP presets: #{Enum.map_join(presets, ", ", &"`#{&1}`")}
-        - Quick start: `/integrations add figma` (system-wide) or `/integrations add obsidian --project`
+        - Quick start: `/integration setup figma` (guided wizard) or `/integrations add obsidian --project`
         - Custom module: `/integrations add <id> <path/to/module.exs> [--global|--project]`
         """
       else
@@ -366,9 +368,10 @@ defmodule Yoke.CLI.Integrations do
     emit = Keyword.get(opts, :io_fn, &IO.puts/1)
 
     md = """
-    ### `/integrations` Usage
+    ### `/integrations` (or `/integration`) Usage
 
     - `/integrations` (or `/integrations list`) — List configured & discovered integrations
+    - `/integration setup [id|path|url] [--global|--project]` — Interactive guided setup wizard (scope, credentials, options, OAuth, health check)
     - `/integrations add <id> [source|url] [--global|--project]` — Add & activate a module, built-in, or remote HTTP MCP integration
     - `/integrations auth <id>` — Run interactive OAuth2 browser authorization (e.g. `gdrive`)
     - `/integrations test <id>` — Run `health_check/1` on an active integration

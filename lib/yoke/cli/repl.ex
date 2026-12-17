@@ -1404,6 +1404,16 @@ defmodule Yoke.CLI.Repl do
     :continue
   end
 
+  def handle_input("/integration", _session_pid, _session_id) do
+    Yoke.CLI.Integrations.handle("")
+    :continue
+  end
+
+  def handle_input("/integration " <> args, _session_pid, _session_id) do
+    Yoke.CLI.Integrations.handle(args)
+    :continue
+  end
+
   def handle_input("/integrations", _session_pid, _session_id) do
     Yoke.CLI.Integrations.handle("")
     :continue

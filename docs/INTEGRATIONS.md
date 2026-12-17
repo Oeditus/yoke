@@ -4,6 +4,18 @@ Yoke integrations connect external services — native Elixir modules (such as *
 
 ## Quick Start
 
+### Guided Interactive Setup
+
+Run the interactive setup wizard for any built-in integration, remote HTTP MCP preset, custom `.exs` module, or remote MCP URL:
+
+```
+/integration setup figma
+/integration setup obsidian --project
+/integration setup          # displays the catalog and lets you choose
+```
+
+The wizard prompts for installation scope (`global` vs `project`), credentials (preserving existing values on Enter and accepting `env:`, `keyring:`, or `file:` references), integration-specific options (with defaults and type coercion), optional OAuth2 browser authorization (for integrations such as `gdrive`), and an optional connectivity health check. Both `/integration` and `/integrations` are accepted.
+
 ### 1. Built-in Figma Integration
 
 ```
@@ -195,7 +207,10 @@ Integration tools are **disabled by default** in `:ci` mode. To opt in for a rep
 
 ## REPL Commands
 
+Both `/integration` and `/integrations` are supported:
+
 - `/integrations` (or `/integrations list`) — list configured & discovered integrations
+- `/integration setup [id|path|url] [--global|--project]` — interactive guided setup wizard (scope, credentials, options, OAuth2, health check)
 - `/integrations add <id> [source|url] [--global|--project]` — add & activate a module, built-in, or remote HTTP MCP integration
 - `/integrations auth <id>` — run interactive OAuth2 browser authorization (e.g. `gdrive`)
 - `/integrations test <id>` — run `health_check/1` (or `ping` for remote HTTP MCP)
