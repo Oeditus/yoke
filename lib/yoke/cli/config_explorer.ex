@@ -1501,7 +1501,7 @@ defmodule Yoke.CLI.ConfigExplorer do
     div_line = "#{theme.border}├#{div_fill}┤#{Formatter.reset()}"
 
     # 4. Viewport Content (List View or Expand/Detail View)
-    viewport_rows = max(5, rows - 6)
+    viewport_rows = max(1, rows - 6)
 
     content_lines =
       case Map.get(state.loading, state.active_tab, :ready) do
@@ -1542,7 +1542,7 @@ defmodule Yoke.CLI.ConfigExplorer do
           page = div(offset, page_size) + 1
           total_pages = max(1, div(total + page_size - 1, page_size))
 
-          " #{Formatter.dim()}Path: #{state.cwd}/.yoke | Conversations: #{from_idx}-#{to_idx} of #{total} (Page #{page}/#{total_pages})#{Formatter.reset()}"
+          " #{Formatter.dim()}Conversations: #{from_idx}-#{to_idx} of #{total} (Page #{page}/#{total_pages}) | Path: #{state.cwd}/.yoke#{Formatter.reset()}"
 
         true ->
           " #{Formatter.dim()}Path: #{state.cwd}/.yoke | Active tab: #{tab_label(state.active_tab)}#{Formatter.reset()}"
@@ -1571,7 +1571,7 @@ defmodule Yoke.CLI.ConfigExplorer do
           end
 
         :detail ->
-          "[↑/↓/PgUp/PgDn: Scroll Detail | e: Edit | Space: Toggle | Esc/q: Back to List View]"
+          "[↑/↓: 3 lines | PgUp/PgDn or keypad 9/3: Page | e: Edit | Esc/q: Back]"
       end
 
     footer_fill = String.duplicate("─", max(0, cols - 3 - display_width(footer_text)))
@@ -1584,8 +1584,35 @@ defmodule Yoke.CLI.ConfigExplorer do
         content_lines ++
         [div_line, info_line, footer_line]
 
-    IO.write(:user, "\e[H" <> Enum.join(full_output, "\r\n"))
+    lines =
+      full_output
+      |> Enum.take(rows)
+      |> Enum.map(&truncate_ansi_line(&1, max(cols, 1)))
+
+    previous =
+      case Process.get({__MODULE__, :frame}) do
+        {^cols, ^rows, prior} -> prior
+        _ -> nil
+      end
+
+    if Process.get({__MODULE__, :incremental}, false) do
+      IO.write(:user, frame_update(previous, lines))
+      Process.put({__MODULE__, :frame}, {cols, rows, lines})
+    else
+      IO.write(:user, frame_update(nil, lines))
+    end
+
     state
+  end
+
+  @doc false
+  def frame_update(nil, lines), do: "\e[H" <> Enum.join(lines, "\r\n")
+
+  def frame_update(previous, lines) do
+    lines
+    |> Enum.with_index()
+    |> Enum.reject(fn {line, index} -> Enum.at(previous, index) == line end)
+    |> Enum.map(fn {line, index} -> ["\e[#{index + 1};1H", line] end)
   end
 
   defp format_box_row(content_str, total_cols, border_ansi) do
@@ -2034,11 +2061,11 @@ defmodule Yoke.CLI.ConfigExplorer do
         pad_empty_rows(height - 1, cols, theme.border)
     else
       selected_item = Enum.at(items, state.cursor)
-      detail_lines = format_item_detail(state.active_tab, selected_item, state)
+      detail_lines = detail_lines(state, selected_item, cols)
 
       total_lines = length(detail_lines)
       scroll = min(state.detail_scroll, max(0, total_lines - 1))
-      visible_lines = Enum.slice(detail_lines, scroll, height)
+      visible_lines = Enum.slice(detail_lines, scroll, max(0, height - 1))
 
       header_banner =
         format_box_row(
@@ -2056,6 +2083,65 @@ defmodule Yoke.CLI.ConfigExplorer do
       remaining = height - length(rows)
       rows ++ pad_empty_rows(remaining, cols, theme.border)
     end
+  end
+
+  # Keep only the currently viewed conversation. Arrow-key redraws must not
+  # reread, decode and Markdown-render the entire session on every keypress.
+  # A file change, resize or explicit refresh invalidates the cached result.
+  @doc false
+  def detail_lines(%{active_tab: :sessions} = state, item, cols) do
+    fingerprint =
+      case File.stat(item.path, time: :posix) do
+        {:ok, stat} -> {stat.size, stat.mtime, stat.ctime, stat.inode}
+        error -> error
+      end
+
+    key = {item, cols, state.load_ref, Yoke.Config.assistant_name(), fingerprint}
+
+    case Process.get({__MODULE__, :detail_cache}) do
+      {^key, lines} ->
+        lines
+
+      _ ->
+        lines =
+          format_item_detail(:sessions, item, state)
+          |> Enum.flat_map(&wrap_detail_line(&1, max(1, cols - 6)))
+
+        Process.put({__MODULE__, :detail_cache}, {key, lines})
+        lines
+    end
+  end
+
+  def detail_lines(state, item, _cols),
+    do: format_item_detail(state.active_tab, item, state)
+
+  @doc false
+  def wrap_detail_line(line, limit) when limit > 0 do
+    tokens =
+      Regex.split(~r/(\e\[[0-9;]*m)/, line, include_captures: true, trim: true)
+      |> Enum.flat_map(fn
+        "\e[" <> _ = ansi -> [ansi]
+        text -> String.graphemes(text)
+      end)
+
+    {rows, parts, _width, _style} =
+      Enum.reduce(tokens, {[], [], 0, ""}, fn token, {rows, parts, width, style} ->
+        if String.starts_with?(token, "\e[") do
+          next_style = if token in ["\e[0m", "\e[m"], do: "", else: style <> token
+          {rows, [token | parts], width, next_style}
+        else
+          size = Yoke.CLI.Output.grapheme_width(token)
+
+          if width > 0 and width + size > limit do
+            row = IO.iodata_to_binary(Enum.reverse(parts)) <> "\e[0m"
+            {[row | rows], [token, style], size, style}
+          else
+            {rows, [token | parts], width + size, style}
+          end
+        end
+      end)
+
+    Enum.reverse([IO.iodata_to_binary(Enum.reverse(parts)) | rows])
   end
 
   defp format_item_detail(:settings, {key, val}, state) do
@@ -2491,6 +2577,8 @@ defmodule Yoke.CLI.ConfigExplorer do
   # ---------------------------------------------------------------------
 
   def run_tty(cwd, opts) do
+    Process.put({__MODULE__, :incremental}, true)
+    Process.delete({__MODULE__, :frame})
     enter_alternate_screen()
     set_raw_mode()
     state = new_state(cwd, opts)
@@ -2503,6 +2591,9 @@ defmodule Yoke.CLI.ConfigExplorer do
       Process.put(session_ref, state)
       tui_loop(state, {session_ref, reader}, force_render: false)
     after
+      Process.delete({__MODULE__, :incremental})
+      Process.delete({__MODULE__, :frame})
+      Process.delete({__MODULE__, :detail_cache})
       cancel_loading(Process.delete(session_ref))
       TerminalOwner.clear()
       restore_tty_mode()
@@ -2559,8 +2650,22 @@ defmodule Yoke.CLI.ConfigExplorer do
     Enum.any?(state.loading, fn {_tab, status} -> status in [:pending, :loading] end)
   end
 
+  @doc false
+  def arrow_step(%{view_mode: :detail}), do: 3
+  def arrow_step(_state), do: 1
+
+  defp detail_page_size do
+    {_cols, rows} = terminal_dimensions()
+    max(1, rows - 7)
+  end
+
+  @doc false
+  def navigation_key(%{view_mode: :detail}, {:char, ?9}), do: :page_up
+  def navigation_key(%{view_mode: :detail}, {:char, ?3}), do: :page_down
+  def navigation_key(_state, key), do: key
+
   defp handle_key(state, key, input) do
-    case key do
+    case navigation_key(state, key) do
       :tab ->
         tui_loop(switch_tab(state, 1), input)
 
@@ -2574,20 +2679,20 @@ defmodule Yoke.CLI.ConfigExplorer do
         tui_loop(switch_tab(state, -1), input)
 
       :up ->
-        tui_loop(move_cursor(state, -1), input)
+        tui_loop(move_cursor(state, -arrow_step(state)), input)
 
       :down ->
-        tui_loop(move_cursor(state, 1), input)
+        tui_loop(move_cursor(state, arrow_step(state)), input)
 
       :page_up ->
         if can_page_sessions?(state, :prev),
           do: tui_loop(page_sessions(state, :prev), input),
-          else: tui_loop(move_cursor(state, -10), input)
+          else: tui_loop(move_cursor(state, -detail_page_size()), input)
 
       :page_down ->
         if can_page_sessions?(state, :next),
           do: tui_loop(page_sessions(state, :next), input),
-          else: tui_loop(move_cursor(state, 10), input)
+          else: tui_loop(move_cursor(state, detail_page_size()), input)
 
       {:char, ?n} ->
         if can_page_sessions?(state, :next),
