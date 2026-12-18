@@ -66,10 +66,12 @@ defmodule Yoke.CLI.LogFormatterTest do
     event1 = %{level: :info, msg: "[HANDLER] Received data: ping"}
     event2 = %{level: :info, msg: "[ACCEPT LOOP] Starting, socket: #Port<0.35>"}
     event3 = %{level: :info, msg: "Client connected: #Port<0.39>"}
+    event4 = %{level: :debug, msg: {:string, "File tracker already initialized"}}
 
     assert LogFormatter.format(event1, %{}) == ""
     assert LogFormatter.format(event2, %{}) == ""
     assert LogFormatter.format(event3, %{}) == ""
+    assert LogFormatter.format(event4, %{}) == ""
   end
 
   test "formats reasoning log event with gray styling using Marcli without stair-stepping" do
