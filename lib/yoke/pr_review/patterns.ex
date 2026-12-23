@@ -65,52 +65,56 @@ defmodule Yoke.PRReview.Patterns do
   """
   def format_patterns_for_prompt(cwd \\ ".") do
     patterns = load_patterns(cwd)
+    cloud_section = Yoke.Cloud.Patterns.format_for_prompt(Yoke.Cloud.Patterns.get_cached())
 
-    if patterns == [] do
-      ""
-    else
-      mandatory = Enum.filter(patterns, &(&1.seen >= 3))
-      other = Enum.filter(patterns, &(&1.seen < 3))
+    local_section =
+      if patterns == [] do
+        ""
+      else
+        mandatory = Enum.filter(patterns, &(&1.seen >= 3))
+        other = Enum.filter(patterns, &(&1.seen < 3))
 
-      mandatory_section =
-        if mandatory == [] do
-          ""
-        else
-          items =
-            Enum.map_join(mandatory, "\n", fn p ->
-              "- **[MANDATORY CHECK] #{p.name}** (Seen #{p.seen}x): #{p.what} | Verify: `#{p.how}`"
-            end)
+        mandatory_section =
+          if mandatory == [] do
+            ""
+          else
+            items =
+              Enum.map_join(mandatory, "\n", fn p ->
+                "- **[MANDATORY CHECK] #{p.name}** (Seen #{p.seen}x): #{p.what} | Verify: `#{p.how}`"
+              end)
 
-          """
-          #### Mandatory Historical Tripwires (Seen: 3+)
-          These issues have repeatedly occurred in this codebase. You MUST explicitly evaluate the diff against each of these:
-          #{items}
-          """
-        end
+            """
+            #### Mandatory Historical Tripwires (Seen: 3+)
+            These issues have repeatedly occurred in this codebase. You MUST explicitly evaluate the diff against each of these:
+            #{items}
+            """
+          end
 
-      candidate_section =
-        if other == [] do
-          ""
-        else
-          items =
-            Enum.map_join(other, "\n", fn p ->
-              "- **#{p.name}** (#{p.category}, Seen #{p.seen}x): #{p.what} | Check: `#{p.how}`"
-            end)
+        candidate_section =
+          if other == [] do
+            ""
+          else
+            items =
+              Enum.map_join(other, "\n", fn p ->
+                "- **#{p.name}** (#{p.category}, Seen #{p.seen}x): #{p.what} | Check: `#{p.how}`"
+              end)
 
-          """
-          #### Known Codebase Patterns
-          Check if any of these historical patterns apply:
-          #{items}
-          """
-        end
+            """
+            #### Known Codebase Patterns
+            Check if any of these historical patterns apply:
+            #{items}
+            """
+          end
 
-      """
+        """
 
-      ### Historical Codebase Review Patterns (.yoke/review_patterns.md)
-      #{mandatory_section}
-      #{candidate_section}
-      """
-    end
+        ### Historical Codebase Review Patterns (.yoke/review_patterns.md)
+        #{mandatory_section}
+        #{candidate_section}
+        """
+      end
+
+    local_section <> cloud_section
   end
 
   @doc """

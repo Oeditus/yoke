@@ -63,11 +63,22 @@ defmodule Yoke.CI.Review do
 
     with {:ok, context} <- resolve_context(opts, cwd),
          :ok <- install_seams(cwd),
+         :ok <- sync_cloud_inputs(context, opts),
          {:ok, response} <- run_review_turn(context, opts, cwd),
          {:ok, findings} <- parse_findings(response),
          :ok <- validate(findings, context) do
       finish(context, findings, response, opts, cwd)
     end
+  end
+
+  defp sync_cloud_inputs(context, opts) do
+    _ = Yoke.Cloud.Policy.sync(opts)
+
+    if Keyword.get(opts, :baseline, true) do
+      _ = Yoke.Cloud.Patterns.sync(context.repository, Map.get(context, :head), opts)
+    end
+
+    :ok
   end
 
   # `--max-diff-bytes` overrides the policy limit for this run only. Set in the

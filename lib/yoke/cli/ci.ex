@@ -376,6 +376,7 @@ defmodule Yoke.CLI.CI do
             artifact
           )
 
+        _ = Yoke.Cloud.Client.upload_audit(report.entries)
         emit_audit(report, summary, artifact, opts[:format] || "summary")
         Findings.exit_code(report)
 

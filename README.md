@@ -754,6 +754,8 @@ Besides the interactive REPL, `yoke` dispatches a handful of one-shot subcommand
 | `yoke rag` | Query the Ragex knowledge graph |
 | `yoke report` | Upload a completed run's artifact to Yoke Cloud (optional, fail-open) |
 
+> **Yoke Cloud integration:** When `YOKE_CLOUD_ENDPOINT` and `YOKE_CLOUD_TOKEN` are set (or passed via the `cloud-endpoint` / `cloud-token` inputs in `Oeditus/yoke@v1`), `yoke` automatically syncs org policies (`GET /v1/policies`), promoted checks (`GET /v1/patterns`), and suppressed baselines (`GET /v1/baselines`), and uploads review runs, AI Guard audit events, and `yoke fix --from-review` feedback back to Yoke Cloud (all fail-open). See [docs/CI.md](docs/CI.md) §10.5.5 for details.
+
 ### `yoke fix`
 
 `yoke fix` reads the most recent command from your shell history (zsh extended format, bash, or fish -- Yoke's own invocations are skipped), re-runs it here, captures the output and exit status, and asks the agent to diagnose the root cause(s) and propose a concrete fix plan.

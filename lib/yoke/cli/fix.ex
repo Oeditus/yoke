@@ -182,6 +182,8 @@ defmodule Yoke.CLI.Fix do
                     "Applied #{length(applied)} finding patch(es) directly without a model turn."
                   )
                 )
+
+                report_applied_feedback(applied, identity)
               end
 
               if remaining == [] do
@@ -201,6 +203,33 @@ defmodule Yoke.CLI.Fix do
         IO.puts(Formatter.format_error(reason))
         3
     end
+  end
+
+  defp report_applied_feedback(applied, identity) when is_list(applied) do
+    repo = Map.get(identity, "repository")
+
+    if is_binary(repo) and repo != "" do
+      items =
+        Enum.map(applied, fn finding ->
+          %{
+            "repository" => repo,
+            "file" => finding.file,
+            "line" => finding.line,
+            "title" => finding.title,
+            "severity" => finding.severity || "low",
+            "verdict" => "acted_on",
+            "source" => "yoke_fix",
+            "metadata" => %{
+              "pr_number" => Map.get(identity, "pr_number"),
+              "head_sha" => Map.get(identity, "head_sha")
+            }
+          }
+        end)
+
+      _ = Yoke.Cloud.Client.upload_feedback(items)
+    end
+
+    :ok
   end
 
   defp default_artifact do

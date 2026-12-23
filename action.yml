@@ -108,6 +108,18 @@ inputs:
     description: 'Erlang/OTP version to install.'
     required: false
     default: '29'
+  cloud-endpoint:
+    description: 'Yoke Cloud base URL (falls back to YOKE_CLOUD_ENDPOINT env var).'
+    required: false
+    default: ''
+  cloud-token:
+    description: 'Yoke Cloud API token (falls back to YOKE_CLOUD_TOKEN env var).'
+    required: false
+    default: ''
+  cloud-upload:
+    description: 'Automatically upload completed review artifacts to Yoke Cloud when an endpoint is configured (fail-open).'
+    required: false
+    default: 'true'
 
 outputs:
   findings-count:
@@ -310,6 +322,8 @@ runs:
         REVIEW_PR: ${{ steps.range.outputs.pr }}
         REVIEW_BASE: ${{ steps.range.outputs.base }}
         REVIEW_HEAD: ${{ steps.range.outputs.head }}
+        INPUT_CLOUD_ENDPOINT: ${{ inputs.cloud-endpoint }}
+        INPUT_CLOUD_TOKEN: ${{ inputs.cloud-token }}
       run: |
         set -uo pipefail
 
@@ -379,6 +393,8 @@ runs:
         esac
 
         export YOKE_WITH_RAGEX="$INPUT_WITH_RAGEX"
+        [ -n "$INPUT_CLOUD_ENDPOINT" ] && export YOKE_CLOUD_ENDPOINT="$INPUT_CLOUD_ENDPOINT"
+        [ -n "$INPUT_CLOUD_TOKEN" ]    && export YOKE_CLOUD_TOKEN="$INPUT_CLOUD_TOKEN"
 
         report="${RUNNER_TEMP:-/tmp}/yoke-${INPUT_COMMAND}.json"
         args+=(--output "$report")
@@ -421,6 +437,21 @@ runs:
         fi
 
         exit "$status"
+
+    - name: Upload review to Yoke Cloud
+      if: ${{ always() && inputs.command == 'review' && inputs.cloud-upload == 'true' && steps.review.outputs.report-path != '' }}
+      shell: bash
+      env:
+        REPORT_PATH: ${{ steps.review.outputs.report-path }}
+        INPUT_CLOUD_ENDPOINT: ${{ inputs.cloud-endpoint }}
+        INPUT_CLOUD_TOKEN: ${{ inputs.cloud-token }}
+      run: |
+        set +e
+        [ -n "$INPUT_CLOUD_ENDPOINT" ] && export YOKE_CLOUD_ENDPOINT="$INPUT_CLOUD_ENDPOINT"
+        [ -n "$INPUT_CLOUD_TOKEN" ]    && export YOKE_CLOUD_TOKEN="$INPUT_CLOUD_TOKEN"
+        if [ -n "${YOKE_CLOUD_ENDPOINT:-}" ]; then
+          yoke report --upload --artifact "$REPORT_PATH" || true
+        fi
 
     # Guarded on a non-empty path: when the run step fails before writing its
     # outputs, `report-path` is unset and upload-artifact errors with

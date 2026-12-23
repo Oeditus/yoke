@@ -43,6 +43,8 @@ defmodule Yoke.Cloud.Client do
 
   @default_timeout_ms 10_000
   @runs_path "/v1/runs"
+  @audit_path "/v1/audit"
+  @feedback_path "/v1/feedback"
 
   @typedoc "The outcome of an upload attempt."
   @type result :: {:ok, :uploaded | :skipped} | {:error, String.t()}
@@ -65,6 +67,83 @@ defmodule Yoke.Cloud.Client do
         case Json.encode(payload, pretty: false) do
           {:ok, body} -> post(url, body, opts)
           {:error, reason} -> {:error, "Cannot encode upload payload: #{inspect(reason)}"}
+        end
+    end
+  end
+
+  @doc """
+  Returns the cloud base URL (without `/v1/runs`), or `nil` when unconfigured.
+  """
+  @spec base_url(keyword()) :: String.t() | nil
+  def base_url(opts \\ []) do
+    case endpoint(opts) do
+      nil -> nil
+      url -> url |> String.replace(~r{/v1/runs/?$}, "") |> String.trim_trailing("/")
+    end
+  end
+
+  @doc """
+  Uploads AI Guard audit events to `POST /v1/audit` (fail-open).
+  """
+  @spec upload_audit([map()], keyword()) :: result()
+  def upload_audit(events, opts \\ []) when is_list(events) do
+    case {base_url(opts), events} do
+      {nil, _} ->
+        {:ok, :skipped}
+
+      {_, []} ->
+        {:ok, :skipped}
+
+      {base, list} ->
+        case Json.encode(%{"events" => list}, pretty: false) do
+          {:ok, body} -> post(base <> @audit_path, body, opts)
+          {:error, reason} -> {:error, "Cannot encode audit payload: #{inspect(reason)}"}
+        end
+    end
+  end
+
+  @doc """
+  Uploads one or more finding feedback items to `POST /v1/feedback` (fail-open).
+  """
+  @spec upload_feedback(map() | [map()], keyword()) :: result()
+  def upload_feedback(items, opts \\ [])
+
+  def upload_feedback([], _opts), do: {:ok, :skipped}
+
+  def upload_feedback(items, opts) when is_list(items) do
+    upload_feedback(%{"items" => items}, opts)
+  end
+
+  def upload_feedback(payload, opts) when is_map(payload) do
+    case base_url(opts) do
+      nil ->
+        {:ok, :skipped}
+
+      base ->
+        case Json.encode(payload, pretty: false) do
+          {:ok, body} -> post(base <> @feedback_path, body, opts)
+          {:error, reason} -> {:error, "Cannot encode feedback payload: #{inspect(reason)}"}
+        end
+    end
+  end
+
+  @doc """
+  Reports status for a dispatched remediation to `POST /v1/remediations/:id/callback`
+  (fail-open).
+  """
+  @spec report_remediation(String.t(), map(), keyword()) :: result()
+  def report_remediation(remediation_id, payload, opts \\ [])
+      when is_binary(remediation_id) and is_map(payload) do
+    case base_url(opts) do
+      nil ->
+        {:ok, :skipped}
+
+      base ->
+        url = "#{base}/v1/remediations/#{URI.encode_www_form(remediation_id)}/callback"
+
+        case Json.encode(payload, pretty: false) do
+          {:ok, body} -> post(url, body, opts)
+          {:error, reason} -> {:error, "Cannot encode remediation callback: #{inspect(reason)}"}
         end
     end
   end

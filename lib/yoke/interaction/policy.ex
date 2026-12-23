@@ -102,8 +102,11 @@ defmodule Yoke.Interaction.Policy do
   """
   @spec load(String.t()) :: map()
   def load(cwd \\ ".") do
+    local = read_policy_file(env_policy_path() || Path.join(cwd, @policy_path))
+    merged = Yoke.Cloud.Policy.merge(local, Yoke.Cloud.Policy.get_cached())
+
     @defaults
-    |> Map.merge(read_policy_file(env_policy_path() || Path.join(cwd, @policy_path)))
+    |> Map.merge(merged)
     |> normalize()
   end
 

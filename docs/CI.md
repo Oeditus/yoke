@@ -779,15 +779,45 @@ not a claim that can be wrong.
 
 Every decision carries the counts that produced it, so the dashboard can explain
 why a finding disappeared instead of silently omitting it.
+
+### 10.5.5 Bidirectional Yoke Cloud sync
+
+When `YOKE_CLOUD_ENDPOINT` and `YOKE_CLOUD_TOKEN` are configured (either via
+environment variables or `action.yml` inputs), `yoke` and Yoke Cloud stay in
+sync automatically in both directions — with every cloud call remaining
+optional and fail-open:
+
+* **Org policy (`GET /v1/policies`)** — `yoke review` fetches your
+  organisation's policy before running. When unfrozen, org settings act as
+  defaults that local `.yoke/policy.json` can refine; when frozen in Yoke
+  Cloud, the org policy overrides local settings.
+* **Promoted patterns (`GET /v1/patterns`)** — patterns promoted in Yoke Cloud
+  (manually or by positive evidence) are injected into the review prompt as
+  organisation mandatory checks alongside `.yoke/review_patterns.md`.
+* **Automatic run upload (`POST /v1/runs`)** — the GitHub Action automatically
+  runs `yoke report --upload` after `yoke review` when `cloud-upload: 'true'`
+  (the default) and `YOKE_CLOUD_ENDPOINT` is set.
+* **Audit & fix feedback (`POST /v1/audit`, `POST /v1/feedback`)** —
+  `yoke audit` automatically uploads AI Guard audit events, and
+  `yoke fix --from-review` reports applied finding patches as `acted_on`
+  feedback.
+* **One-click workflow bootstrap** — once the Yoke GitHub App is installed and
+  the organisation has an active paid plan or Unlimited Access, Yoke Cloud's
+  **Setup Workflows PR** button opens a PR adding both
+  `.github/workflows/yoke-review.yml` and `.github/workflows/yoke-remediate.yml`
+  pre-configured for your instance.
+
 ---
 
 ## 11. The Action
 
 `action.yml` is a composite action. Inputs:
 
-`command`, `base`, `head`, `pr`, `model`, `endpoint`, `fail-on`, `config-path`,
-`post`, `with-ragex`, `dllb-version`, `upload`, `api-url`, `api-key`,
-`yoke-version`, `elixir-version`, `otp-version`.
+`command`, `base`, `head`, `pr`, `provider`, `model`, `endpoint`, `fail-on`,
+`format`, `max-cost`, `max-diff-bytes`, `dry-run`, `elixir-plugins`, `post`,
+`with-ragex`, `dllb-version`, `upload`, `artifact-name`, `yoke-version`,
+`build-from-source`, `elixir-version`, `otp-version`, `cloud-endpoint`,
+`cloud-token`, `cloud-upload`.
 
 Outputs: `findings-count`, `max-severity`, `run-uid`, `report-path`.
 
