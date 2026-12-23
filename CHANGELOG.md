@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.0] - 2026-12-23
+
+### Added
+
+- **Automatic bidirectional Yoke Cloud sync**:
+  - Extended `Yoke.Cloud.Client` with `base_url/1`, `upload_audit/2` (`POST /v1/audit`), `upload_feedback/2` (`POST /v1/feedback`), and `report_remediation/3` (`POST /v1/remediations/:id/callback`), all optional, fail-open, and token-redacted.
+  - Added organization policy sync (`Yoke.Cloud.Policy`, `GET /v1/policies`) merged into `Yoke.Interaction.Policy.load/1` so frozen org policies override local `.yoke/policy.json` while unfrozen org policies provide defaults.
+  - Added promoted pattern sync (`Yoke.Cloud.Patterns`, `GET /v1/patterns`) injected into `Yoke.PRReview.Patterns.format_patterns_for_prompt/1` during `Yoke.CI.Review`.
+  - Updated `action.yml` with `cloud-endpoint`, `cloud-token`, and `cloud-upload` (default `'true'`) inputs and an automatic fail-open `Upload review to Yoke Cloud` step running `yoke report --upload`.
+  - Wired `yoke audit` to upload AI Guard audit events and `yoke fix --from-review` to report applied patches as `acted_on` feedback, with documentation updates in `README.md` and `docs/CI.md`.
+
+### Changed
+
+- **Updated dependencies**: Updated `mix.lock` dependencies, including `ragex` to `0.50.1`, `prisma` to `0.2.15`, `complex` to `1.2.0`, and `vix` to `0.46.0`.
+
+### Fixed
+
+- **Suppressed noisy file-tracker log**: Filtered `"File tracker already initialized"` debug messages in `Yoke.CLI.LogFormatter`.
+
 ## [0.37.1] - 2026-12-17
 
 ### Added
@@ -152,6 +171,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Event-driven lock waiting and job monitoring**: Replaced polling-based resource lock waiting in `Yoke.TaskEngine.Orchestrator` with `Registry`-dispatched `{:lock_released, resource_key}` notifications and improved process `:DOWN` monitoring in `Yoke.TaskEngine.JobManager`.
 - **LMML 0.3 integration**: Updated `:lmml` to `~> 0.3` and streamlined LMML narrative-to-Markdown export in `Yoke.Brain.Session` and `Yoke.Brain.SessionLmml`.
 
+[0.38.0]: https://github.com/Oeditus/yoke/compare/v0.37.1...v0.38.0
 [0.37.1]: https://github.com/Oeditus/yoke/compare/v0.37.0...v0.37.1
 [0.37.0]: https://github.com/Oeditus/yoke/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/Oeditus/yoke/compare/v0.35.0...v0.36.0
