@@ -120,7 +120,10 @@ defmodule Yoke.Cloud.Patterns do
         {:ok, body}
 
       {:ok, %{status: status}} ->
-        Logger.warning("[cloud] Patterns fetch rejected with HTTP #{status}; continuing without them.")
+        Logger.warning(
+          "[cloud] Patterns fetch rejected with HTTP #{status}; continuing without them."
+        )
+
         :error
 
       {:error, reason} ->
