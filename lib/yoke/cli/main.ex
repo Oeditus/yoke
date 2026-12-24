@@ -31,6 +31,7 @@ defmodule Yoke.CLI.Main do
     "fix" => %{module: Yoke.CLI.Fix, fun: :fix, status: :implemented},
     "rag" => %{module: Yoke.CLI.CI, fun: :rag, status: :implemented},
     "report" => %{module: Yoke.CLI.Report, fun: :report, status: :implemented},
+    "cloud" => %{module: Yoke.CLI.Cloud, fun: :cloud, status: :implemented},
     "update" => %{module: Yoke.AutoUpdate, fun: :cli_update, status: :implemented}
   }
 
