@@ -174,13 +174,8 @@ defmodule Yoke.Cloud.DeviceAuth do
   end
 
   defp default_client_name do
-    host =
-      case :inet.gethostname() do
-        {:ok, name} -> List.to_string(name)
-        _ -> "local"
-      end
-
-    "yoke-cli (#{host})"
+    {:ok, name} = :inet.gethostname()
+    "yoke-cli (#{List.to_string(name)})"
   end
 
   defp http_request(method, url, json_body, headers, opts) do

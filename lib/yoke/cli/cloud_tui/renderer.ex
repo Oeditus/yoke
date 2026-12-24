@@ -434,7 +434,7 @@ defmodule Yoke.CLI.CloudTUI.Renderer do
 
         md_lines =
           (p["markdown"] || p["sample_title"] || "")
-          |> render_markdown_lines(max(cols - 2, 40))
+          |> render_markdown_lines()
 
         rem_lines =
           if rems == [] do
@@ -710,11 +710,11 @@ defmodule Yoke.CLI.CloudTUI.Renderer do
   # Utilities
   # -------------------------------------------------------------------
 
-  defp render_markdown_lines(text, width) do
+  defp render_markdown_lines(text) do
     rendered =
-      if Code.ensure_loaded?(Marcli) and function_exported?(Marcli, :render, 2) do
+      if Code.ensure_loaded?(Marcli) and function_exported?(Marcli, :render, 1) do
         try do
-          Marcli.render(text, width: width)
+          Marcli.render(text)
         rescue
           _ -> text
         end

@@ -642,8 +642,7 @@ defmodule Yoke.CLI.CloudTUI do
                 do: "Organisation policy saved.",
                 else: "Policy saved. Dropped unknown keys: #{Enum.join(dropped, ", ")}"
 
-            {:continue,
-             %{state | policy: Map.merge(state.policy || %{}, updated)} |> put_toast(msg)}
+            {:continue, %{state | policy: Map.merge(state.policy, updated)} |> put_toast(msg)}
 
           {:error, reason} ->
             {:continue, set_error(state, reason)}
