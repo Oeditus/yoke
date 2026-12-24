@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.39.0] - 2026-12-24
+
+### Added
+
+- **Interactive Yoke Cloud CLI & TUI (`yoke cloud`)**:
+  - Added `Yoke.CLI.Cloud` (`yoke cloud`, `yoke cloud tui`, `yoke cloud login`, `yoke cloud logout`, `yoke cloud status`) wired into `Yoke.CLI.Main`.
+  - Added pure-Elixir ANSI full-screen TUI (`Yoke.CLI.CloudTUI` and `Yoke.CLI.CloudTUI.Renderer`, with plain-text fallback for non-TTY output) covering Precision, Review Runs, Learned Patterns (filter, search, pagination, details, and decision overrides), Organisation Policy (`$EDITOR` editing and owner freeze/unfreeze), Audit Trail, Settings, and a Remediation modal (Create PR, Open GitHub Issue, AI Fix Workflow).
+  - Added local git repository context detection (`Yoke.CLI.CloudTUI.GitContext`) for one-key repo scoping and opening findings directly at `file:line` in `$EDITOR` or via GitHub blob URLs.
+  - Added RFC 8628 browser Device Authorization (`Yoke.Cloud.DeviceAuth`), per-endpoint `0600` credential persistence (`Yoke.Cloud.Credentials` in `$XDG_CONFIG_HOME/yoke/cloud_credentials.json`), and the `/v1/client/*` API client (`Yoke.Cloud.DashboardClient`).
+
 ## [0.38.0] - 2026-12-23
 
 ### Added
@@ -171,6 +181,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Event-driven lock waiting and job monitoring**: Replaced polling-based resource lock waiting in `Yoke.TaskEngine.Orchestrator` with `Registry`-dispatched `{:lock_released, resource_key}` notifications and improved process `:DOWN` monitoring in `Yoke.TaskEngine.JobManager`.
 - **LMML 0.3 integration**: Updated `:lmml` to `~> 0.3` and streamlined LMML narrative-to-Markdown export in `Yoke.Brain.Session` and `Yoke.Brain.SessionLmml`.
 
+[0.39.0]: https://github.com/Oeditus/yoke/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/Oeditus/yoke/compare/v0.37.1...v0.38.0
 [0.37.1]: https://github.com/Oeditus/yoke/compare/v0.37.0...v0.37.1
 [0.37.0]: https://github.com/Oeditus/yoke/compare/v0.36.0...v0.37.0

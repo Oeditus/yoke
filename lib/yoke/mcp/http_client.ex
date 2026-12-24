@@ -133,7 +133,7 @@ defmodule Yoke.MCP.HTTPClient do
     params = %{
       "protocolVersion" => @protocol_version,
       "capabilities" => %{},
-      "clientInfo" => %{"name" => "Yoke-Elixir", "version" => "0.38.0"}
+      "clientInfo" => %{"name" => "Yoke-Elixir", "version" => "0.39.0"}
     }
 
     with {:ok, result, client} <- rpc_call(client, "initialize", params) do
