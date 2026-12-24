@@ -112,6 +112,46 @@ defmodule Yoke.Cloud.DashboardClient do
     request(client, :post, "/v1/client/remediations/workflow", params)
   end
 
+  def project_audits(client, params \\ %{}) do
+    request(client, :get, with_query("/v1/client/audits", params))
+  end
+
+  def project_audit(client, id) when is_binary(id) do
+    request(client, :get, "/v1/client/audits/#{URI.encode_www_form(id)}")
+  end
+
+  def create_project_audit(client, params) when is_map(params) do
+    request(client, :post, "/v1/client/audits", params)
+  end
+
+  def split_project_audit(client, id, params \\ %{}) when is_binary(id) and is_map(params) do
+    request(client, :post, "/v1/client/audits/#{URI.encode_www_form(id)}/split", params)
+  end
+
+  def update_audit_finding(client, audit_id, finding_id, params)
+      when is_binary(audit_id) and is_binary(finding_id) and is_map(params) do
+    request(
+      client,
+      :patch,
+      "/v1/client/audits/#{URI.encode_www_form(audit_id)}/findings/#{URI.encode_www_form(finding_id)}",
+      params
+    )
+  end
+
+  def plan_audit_phases(client, audit_id, params) when is_binary(audit_id) and is_map(params) do
+    request(client, :post, "/v1/client/audits/#{URI.encode_www_form(audit_id)}/phases/plan", params)
+  end
+
+  def execute_audit_phase(client, audit_id, phase_id, params \\ %{})
+      when is_binary(audit_id) and is_binary(phase_id) and is_map(params) do
+    request(
+      client,
+      :post,
+      "/v1/client/audits/#{URI.encode_www_form(audit_id)}/phases/#{URI.encode_www_form(phase_id)}/execute",
+      params
+    )
+  end
+
   # -------------------------------------------------------------------
   # Transport
   # -------------------------------------------------------------------
