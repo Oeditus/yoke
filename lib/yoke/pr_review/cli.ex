@@ -8,9 +8,10 @@ defmodule Yoke.PRReview.CLI do
 
   alias Yoke.Brain.Session
   alias Yoke.CLI.Formatter
+  alias Yoke.Git
   alias Yoke.PRReview.Context
 
-  @doc "Offer to apply fixes, revalidating the pinned checkout after confirmation."
+  @doc "Offer to apply fixes on a newly created fix branch, revalidating the pinned checkout after confirmation."
   def handle_review_fixes(session_pid, ctx, fix_prompt) do
     IO.puts("\nYoke Code Review Fix Prompt:\n" <> fix_prompt)
 
@@ -21,18 +22,49 @@ defmodule Yoke.PRReview.CLI do
              ["No, I will apply them later (Recommended)", "Yes, apply fixes now"],
              ctx
            ),
-         :ok <- Context.verify_fix_checkout(ctx) do
-      prompt = "Repository: #{ctx.cwd}\nReviewed head: #{ctx.head_sha}\n\n" <> fix_prompt
+         :ok <- Context.verify_fix_checkout(ctx),
+         {:ok, fix_branch} <- create_fix_branch(ctx) do
+      IO.puts(Formatter.format_info("Created fix branch #{fix_branch}"))
+
+      prompt =
+        "Repository: #{ctx.cwd}\nReviewed head: #{ctx.head_sha}\nFix branch: #{fix_branch}\n\n" <>
+          fix_prompt
 
       run_review_turn(
         session_pid,
         fn -> Session.apply_review_fixes(session_pid, ctx, prompt) end,
-        "Applying Code Review fixes… (Ctrl+Q to interrupt)"
+        "Applying Code Review fixes on #{fix_branch}… (Ctrl+Q to interrupt)"
       )
       |> print_review_result()
     else
       false -> :ok
       {:error, error} -> IO.puts(Formatter.format_warning(error))
+    end
+  end
+
+  defp create_fix_branch(ctx) do
+    short_sha = String.slice(to_string(ctx.head_sha || ""), 0, 7)
+
+    base_name =
+      cond do
+        is_integer(ctx.pr_number) -> "yoke/fix-pr-#{ctx.pr_number}-#{short_sha}"
+        short_sha != "" -> "yoke/fix-#{short_sha}"
+        true -> "yoke/fix-#{System.os_time(:second)}"
+      end
+
+    branch =
+      if Git.branch_exists?(base_name, ctx.cwd) do
+        "#{base_name}-#{System.os_time(:second)}"
+      else
+        base_name
+      end
+
+    case Git.create_branch(branch, ctx.cwd) do
+      {:ok, _} ->
+        {:ok, branch}
+
+      {:error, reason} ->
+        {:error, "Fixes were not applied: could not create branch #{branch}: #{reason}"}
     end
   end
 

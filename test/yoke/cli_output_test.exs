@@ -68,6 +68,12 @@ defmodule Yoke.CLI.OutputTest do
       assert Output.display_width("🚀") == 2
       assert Output.display_width("⏳") == 2
       assert Output.display_width("⚪") == 2
+      assert Output.display_width("🟡") == 2
+      assert Output.display_width("🟢") == 2
+      assert Output.display_width("🔴") == 2
+      assert Output.display_width("🔵") == 2
+      assert Output.display_width("⚠️") == 2
+      assert Output.display_width("ℹ️") == 2
       assert Output.display_width("✓1 ✗0 ⏳0") == 9
     end
 
@@ -83,6 +89,12 @@ defmodule Yoke.CLI.OutputTest do
       assert Output.display_width("🚀") == 2
       assert Output.display_width("⏳") == 2
       assert Output.display_width("⚪") == 2
+      assert Output.display_width("🟡") == 2
+      assert Output.display_width("🟢") == 2
+      assert Output.display_width("🔴") == 2
+      assert Output.display_width("🔵") == 2
+      assert Output.display_width("⚠️") == 2
+      assert Output.display_width("ℹ️") == 2
       assert Output.display_width("✓1 ✗0 ⏳0") == 9
       assert Output.display_width("") == 0
       assert Output.display_width(nil) == 0

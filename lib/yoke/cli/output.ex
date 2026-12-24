@@ -102,11 +102,18 @@ defmodule Yoke.CLI.Output do
   def sanitize_utf8(_), do: ""
 
   # A grapheme cluster's rendered width is the width of its base (first)
-  # code point -- combining marks, variation selectors, and any other code
-  # points that follow within the same cluster render as zero-width
-  # modifiers of that base character.
+  # code point -- combining marks and other modifiers render as zero-width,
+  # except Variation Selector-16 (U+FE0F) which requests 2-column emoji
+  # presentation (e.g. `⚠️`, `ℹ️`, `⚙️`).
   @doc false
-  def grapheme_width(<<first::utf8, _rest::binary>>), do: codepoint_width(first)
+  def grapheme_width(<<first::utf8, rest::binary>>) do
+    if rest != "" and String.contains?(rest, <<0xFE0F::utf8>>) do
+      2
+    else
+      codepoint_width(first)
+    end
+  end
+
   def grapheme_width(<<_byte, _rest::binary>>), do: 1
   def grapheme_width(""), do: 0
   def grapheme_width(_), do: 0
@@ -118,10 +125,12 @@ defmodule Yoke.CLI.Output do
   # including Latin text and Nerd Font Private-Use-Area icons, which render in
   # a single cell -- is 1 column.
   @doc false
+  # credo:disable-for-lines:47
   def codepoint_width(cp) do
     cond do
       cp in 0x1100..0x115F -> 2
       cp in 0x231A..0x231B -> 2
+      cp in 0x2329..0x232A -> 2
       cp in 0x23E9..0x23F3 -> 2
       cp in 0x23F8..0x23FA -> 2
       cp in 0x25FD..0x25FE -> 2
@@ -142,17 +151,21 @@ defmodule Yoke.CLI.Output do
       cp in 0x3400..0x4DBF -> 2
       cp in 0x4E00..0x9FFF -> 2
       cp in 0xA000..0xA4CF -> 2
+      cp in 0xA960..0xA97C -> 2
       cp in 0xAC00..0xD7A3 -> 2
       cp in 0xF900..0xFAFF -> 2
-      cp in 0xFE30..0xFE4F -> 2
+      cp in 0xFE10..0xFE19 -> 2
+      cp in 0xFE30..0xFE6B -> 2
       cp in 0xFF00..0xFF60 -> 2
       cp in 0xFFE0..0xFFE6 -> 2
-      cp in 0x16FE0..0x16FE4 -> 2
-      cp in 0x17000..0x18CFF -> 2
-      cp in 0x1B000..0x1B2FF -> 2
+      cp in 0x16FE0..0x16FF6 -> 2
+      cp in 0x17000..0x18DFF -> 2
+      cp in 0x1AFF0..0x1B2FF -> 2
       cp in 0x1F000..0x1F2FF -> 2
       cp in 0x1F300..0x1F64F -> 2
       cp in 0x1F680..0x1F6FF -> 2
+      cp in 0x1F7E0..0x1F7EB -> 2
+      cp == 0x1F7F0 -> 2
       cp in 0x1F900..0x1F9FF -> 2
       cp in 0x1FA00..0x1FA6F -> 2
       cp in 0x1FA70..0x1FAFF -> 2

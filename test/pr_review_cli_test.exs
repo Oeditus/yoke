@@ -97,8 +97,13 @@ defmodule Yoke.PRReview.CLITest do
     assert_receive {:applied_fixes, ^context, prompt}
     assert prompt =~ "Repository: #{repo}"
     assert prompt =~ "Reviewed head: #{context.head_sha}"
+    assert prompt =~ "Fix branch: yoke/fix-"
+    assert output =~ "Created fix branch yoke/fix-"
     assert prompt =~ "Fix it."
     assert output =~ "Mock fixes completed."
+
+    {branch, 0} = System.cmd("git", ["rev-parse", "--abbrev-ref", "HEAD"], cd: repo)
+    assert String.starts_with?(String.trim(branch), "yoke/fix-")
   end
 
   test "pattern recording requires approval and writes only to the reviewed repository", %{

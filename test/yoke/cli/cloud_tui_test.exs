@@ -487,7 +487,7 @@ defmodule Yoke.CLI.CloudTUITest do
         "file" => "lib/metastatic/adapters/cpp/to_meta.ex",
         "line" => 42,
         "sample_title" =>
-          "⚪ `available?/0` returns `true` whenever `make` exists, so the C++ tests fail rather than skip on machines without libclang",
+          "🟡 `available?/0` returns `true` whenever `make` exists, so the C++ tests fail rather than skip on machines without libclang",
         "acted_on_count" => 1,
         "ignored_count" => 0,
         "pending_count" => 0,
@@ -496,24 +496,40 @@ defmodule Yoke.CLI.CloudTUITest do
         "effective_decision" => "observe"
       }
 
+      vs16_pattern = %{
+        "id" => "p_vs16",
+        "repository" => "Oeditus/metastatic",
+        "branch" => "main",
+        "file" => "lib/metastatic/adapters/cpp/to_meta.ex",
+        "line" => 88,
+        "sample_title" =>
+          "⚠️ `access_specifier` hint is never produced by `ToMeta`, so `public:` / `private:` become an unrenderable node in C++",
+        "acted_on_count" => 1,
+        "ignored_count" => 0,
+        "pending_count" => 0,
+        "decision" => "suppress",
+        "override_decision" => nil,
+        "effective_decision" => "suppress"
+      }
+
       state = %{
         state
         | tab: :patterns,
           patterns: %{
             "page" => 1,
             "total_pages" => 1,
-            "total_entries" => 1,
-            "patterns" => [wide_pattern]
+            "total_entries" => 2,
+            "patterns" => [wide_pattern, vs16_pattern]
           },
           patterns_cursor: 0
       }
 
-      cols = 120
+      cols = 198
       frame = Renderer.render(state, {cols, 24})
       # Strip clear-home prefix and check every rendered line's visual width
       lines =
         frame
-        |> String.replace_prefix("\e[2J\e[H", "")
+        |> String.replace_prefix("\e[H\e[2J", "")
         |> String.split("\r\n")
 
       for line <- lines do
@@ -524,6 +540,142 @@ defmodule Yoke.CLI.CloudTUITest do
       selected_line = Enum.find(lines, &String.contains?(&1, "available?/0"))
       assert selected_line != nil
       assert Yoke.CLI.Output.display_width(selected_line) == cols
+
+      # `🟡` is 2 cols wide, so at cols=198 (title_w=120) truncation stops at `lib…` (2+117+1=120), not `libc…`
+      assert String.contains?(selected_line, "without lib…")
+      refute String.contains?(selected_line, "without libc…")
+    end
+
+    test "renders warm orange/amber palette without overflowing across all tabs" do
+      state = build_state()
+
+      for {key, _tab} <- [
+            {{:char, ?1}, :precision},
+            {{:char, ?2}, :runs},
+            {{:char, ?3}, :patterns},
+            {{:char, ?4}, :policy},
+            {{:char, ?5}, :audit},
+            {{:char, ?6}, :settings}
+          ],
+          cols <- [80, 120] do
+        {:continue, next} = CloudTUI.handle_key(state, key)
+        frame = Renderer.render(next, {cols, 24})
+
+        # Warm orange/amber brand header and active tab pill
+        assert frame =~ "\e[48;5;208;38;5;16m"
+        assert frame =~ "\e[48;5;214;38;5;16m"
+
+        lines =
+          frame
+          |> String.replace_prefix("\e[H\e[2J", "")
+          |> String.split("\r\n")
+
+        for line <- lines do
+          assert Yoke.CLI.Output.display_width(line) <= cols,
+                 "Tab #{next.tab} overflowed #{cols} cols (width=#{Yoke.CLI.Output.display_width(line)}): #{inspect(line)}"
+        end
+      end
+    end
+
+    test "shows ⌛ loading indicator during remote calls and clears it afterwards" do
+      parent = self()
+
+      state =
+        build_state(
+          render_fn: fn s ->
+            send(
+              parent,
+              {:rendered_loading, s.loading?, s.loading_label, Renderer.render(s, {120, 24})}
+            )
+          end
+        )
+
+      # Initial load emitted ⌛ for connecting and loading patterns
+      assert_receive {:rendered_loading, true, "Connecting to Yoke Cloud…", init_frame}
+      assert init_frame =~ "⌛"
+      assert_receive {:rendered_loading, true, "Loading patterns…", _}
+
+      {:continue, state} = CloudTUI.handle_key(state, {:char, ?R})
+      refute state.loading?
+
+      assert_receive {:rendered_loading, true, label, frame}
+      assert label =~ "Preparing remediation draft"
+      assert frame =~ "⌛"
+
+      # Verify ⌛ frame never overflows terminal width
+      for line <- frame |> String.replace_prefix("\e[H\e[2J", "") |> String.split("\r\n") do
+        assert Yoke.CLI.Output.display_width(line) <= 120
+      end
+
+      # AI draft also triggers ⌛
+      {:continue, state} = CloudTUI.handle_key(state, {:char, ?a})
+      refute state.loading?
+      assert_receive {:rendered_loading, true, ai_label, ai_frame}
+      assert ai_label =~ "AI fix draft"
+      assert ai_frame =~ "⌛"
+    end
+
+    @tag :tmp_dir
+    test "Fix Now (Local AI) creates a new local git branch and runs the fix there", %{
+      tmp_dir: dir
+    } do
+      repo = Path.join(dir, "repo")
+      File.mkdir_p!(repo)
+      {_, 0} = System.cmd("git", ["init", "-b", "main"], cd: repo, stderr_to_stdout: true)
+      {_, 0} = System.cmd("git", ["config", "user.email", "test@example.com"], cd: repo)
+      {_, 0} = System.cmd("git", ["config", "user.name", "Test"], cd: repo)
+      File.write!(Path.join(repo, "README.md"), "hello\n")
+      {_, 0} = System.cmd("git", ["add", "."], cd: repo)
+      {_, 0} = System.cmd("git", ["commit", "-m", "init"], cd: repo)
+
+      parent = self()
+
+      state =
+        build_state(
+          cwd: repo,
+          git_context: {"acme/api", "main"},
+          local_fix_fn: fn branch, prompt, cwd ->
+            send(parent, {:local_fix_ran, branch, prompt, cwd})
+            :ok
+          end
+        )
+
+      # Open remediation -> Tab 3 times to :local_ai ("Fix Now (Local AI)")
+      {:continue, state} = CloudTUI.handle_key(state, {:char, ?R})
+      {:continue, state} = CloudTUI.handle_key(state, :tab)
+      {:continue, state} = CloudTUI.handle_key(state, :tab)
+      {:continue, state} = CloudTUI.handle_key(state, :tab)
+      assert state.remediation.mode == :local_ai
+      assert Renderer.render(state, {120, 35}) =~ "Fix Now (Local AI)"
+
+      {:continue, state} = CloudTUI.handle_key(state, :enter)
+      assert state.modal == nil
+      assert state.local_branch =~ "yoke/fix"
+      assert state.toast =~ state.local_branch
+
+      assert_receive {:local_fix_ran, branch, prompt, ^repo}
+      assert branch == state.local_branch
+      assert prompt =~ branch
+
+      {current_branch, 0} = System.cmd("git", ["rev-parse", "--abbrev-ref", "HEAD"], cd: repo)
+      assert String.trim(current_branch) == branch
+      refute String.trim(current_branch) == "main"
+    end
+
+    test "ensure_fix_branch/3 always yields a fresh branch distinct from base_branch" do
+      assert CloudTUI.ensure_fix_branch(
+               %{"base_branch" => "main", "head_branch" => "main"},
+               "pat_12345678"
+             ) ==
+               "yoke/fix-pat_1234"
+
+      assert CloudTUI.ensure_fix_branch(%{"base_branch" => "main"}, "pat_12345678") ==
+               "yoke/fix-pat_1234"
+
+      assert CloudTUI.ensure_fix_branch(
+               %{"base_branch" => "main", "head_branch" => "yoke/fix-custom"},
+               "pat_12345678"
+             ) == "yoke/fix-custom"
     end
   end
 end
