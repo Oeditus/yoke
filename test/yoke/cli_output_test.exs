@@ -66,6 +66,9 @@ defmodule Yoke.CLI.OutputTest do
       assert Output.display_width("\e[31mhello\e[0m") == 5
       assert Output.display_width("漢字") == 4
       assert Output.display_width("🚀") == 2
+      assert Output.display_width("⏳") == 2
+      assert Output.display_width("⚪") == 2
+      assert Output.display_width("✓1 ✗0 ⏳0") == 9
     end
 
     test "still measures true display width in :plain mode" do
@@ -78,6 +81,9 @@ defmodule Yoke.CLI.OutputTest do
       # with `:tty` mode, only the styling is suppressed.
       assert Output.display_width("漢字") == 4
       assert Output.display_width("🚀") == 2
+      assert Output.display_width("⏳") == 2
+      assert Output.display_width("⚪") == 2
+      assert Output.display_width("✓1 ✗0 ⏳0") == 9
       assert Output.display_width("") == 0
       assert Output.display_width(nil) == 0
     end

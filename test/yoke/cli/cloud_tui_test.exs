@@ -476,5 +476,54 @@ defmodule Yoke.CLI.CloudTUITest do
       # CLI subcommand dispatch recognizes `cloud`
       assert {"cloud", ["status"]} = Yoke.CLI.Main.split_subcommand(["cloud", "status"])
     end
+
+    test "patterns rows with wide emoji never exceed terminal width" do
+      state = build_state()
+
+      wide_pattern = %{
+        "id" => "p_wide",
+        "repository" => "Oeditus/metastatic",
+        "branch" => "main",
+        "file" => "lib/metastatic/adapters/cpp/to_meta.ex",
+        "line" => 42,
+        "sample_title" =>
+          "⚪ `available?/0` returns `true` whenever `make` exists, so the C++ tests fail rather than skip on machines without libclang",
+        "acted_on_count" => 1,
+        "ignored_count" => 0,
+        "pending_count" => 0,
+        "decision" => "observe",
+        "override_decision" => nil,
+        "effective_decision" => "observe"
+      }
+
+      state = %{
+        state
+        | tab: :patterns,
+          patterns: %{
+            "page" => 1,
+            "total_pages" => 1,
+            "total_entries" => 1,
+            "patterns" => [wide_pattern]
+          },
+          patterns_cursor: 0
+      }
+
+      cols = 120
+      frame = Renderer.render(state, {cols, 24})
+      # Strip clear-home prefix and check every rendered line's visual width
+      lines =
+        frame
+        |> String.replace_prefix("\e[2J\e[H", "")
+        |> String.split("\r\n")
+
+      for line <- lines do
+        assert Yoke.CLI.Output.display_width(line) <= cols,
+               "Line overflowed #{cols} cols (width=#{Yoke.CLI.Output.display_width(line)}): #{inspect(line)}"
+      end
+
+      selected_line = Enum.find(lines, &String.contains?(&1, "available?/0"))
+      assert selected_line != nil
+      assert Yoke.CLI.Output.display_width(selected_line) == cols
+    end
   end
 end

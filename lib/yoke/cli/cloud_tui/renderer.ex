@@ -6,6 +6,7 @@ defmodule Yoke.CLI.CloudTUI.Renderer do
   `{cols, rows}`, keeping rendering deterministic and easy to unit-test.
   """
 
+  alias Yoke.CLI.Output
   alias Yoke.Json
 
   @tabs [
@@ -408,7 +409,7 @@ defmodule Yoke.CLI.CloudTUI.Renderer do
           if idx == state.patterns_cursor do
             @bg_sel <> pad_right(truncate(line, cols), cols) <> @reset
           else
-            colorize_status(line, status_txt, eff)
+            colorize_status(truncate(line, cols), status_txt, eff)
           end
         end)
       end
@@ -783,18 +784,37 @@ defmodule Yoke.CLI.CloudTUI.Renderer do
   defp short_sha(nil), do: "-"
   defp short_sha(sha) when is_binary(sha), do: String.slice(sha, 0, 7)
 
-  defp truncate(str, max_len) when is_binary(str) and max_len > 1 do
-    if String.length(str) > max_len do
-      String.slice(str, 0, max_len - 1) <> "…"
-    else
+  defp truncate(str, max_width) when is_binary(str) and max_width > 1 do
+    if Output.display_width(str) <= max_width do
       str
+    else
+      budget = max_width - 1
+
+      {prefix, _w} =
+        str
+        |> String.graphemes()
+        |> Enum.reduce_while({"", 0}, fn g, {acc, w} ->
+          gw = Output.grapheme_width(g)
+
+          if w + gw > budget do
+            {:halt, {acc, w}}
+          else
+            {:cont, {acc <> g, w + gw}}
+          end
+        end)
+
+      prefix <> "…"
     end
+  end
+
+  defp truncate(str, max_width) when is_binary(str) and max_width == 1 do
+    if Output.display_width(str) <= 1, do: str, else: "…"
   end
 
   defp truncate(str, _), do: to_string(str)
 
   defp pad_right(str, width) do
-    len = String.length(str)
+    len = Output.display_width(str)
     if len >= width, do: str, else: str <> String.duplicate(" ", width - len)
   end
 end
