@@ -1,0 +1,124 @@
+name: Yoke AI Remediate
+
+on:
+  workflow_dispatch:
+    inputs:
+      remediation_id:
+        description: 'Yoke Cloud remediation UUID'
+        required: true
+        type: string
+      source_type:
+        description: 'Remediation source type'
+        required: false
+        default: 'pattern'
+        type: string
+      source_id:
+        description: 'Remediation source UUID'
+        required: false
+        default: ''
+        type: string
+      file:
+        description: 'Target file path'
+        required: false
+        default: ''
+        type: string
+      line:
+        description: 'Target line number'
+        required: false
+        default: ''
+        type: string
+      severity:
+        description: 'Finding severity'
+        required: false
+        default: 'medium'
+        type: string
+      title:
+        description: 'Remediation title'
+        required: true
+        type: string
+      instructions:
+        description: 'Extra instructions from Yoke Cloud'
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  remediate:
+    name: Apply Yoke remediation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Yoke
+        uses: ./
+        with:
+          command: lint
+          build-from-source: 'true'
+          fail-on: never
+          post: 'false'
+          upload: 'false'
+          cloud-upload: 'false'
+
+      - name: Run Yoke remediation and open PR
+        id: remediate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          YOKE_CLOUD_ENDPOINT: ${{ vars.YOKE_CLOUD_ENDPOINT || 'https://oeditus.com' }}
+          YOKE_CLOUD_TOKEN: ${{ secrets.YOKE_CLOUD_TOKEN }}
+          REMEDIATION_ID: ${{ inputs.remediation_id }}
+          TARGET_FILE: ${{ inputs.file }}
+          TARGET_LINE: ${{ inputs.line }}
+          FINDING_TITLE: ${{ inputs.title }}
+          INSTRUCTIONS: ${{ inputs.instructions }}
+        run: |
+          set -euo pipefail
+          branch="yoke/ai-fix-${REMEDIATION_ID:0:8}"
+          git checkout -b "$branch"
+
+          prompt="Fix the following recurring code review finding in ${TARGET_FILE:-the repository}"
+          [ -n "$TARGET_LINE" ] && prompt="${prompt} (around line ${TARGET_LINE})"
+          prompt="${prompt}: ${FINDING_TITLE}."
+          [ -n "$INSTRUCTIONS" ] && prompt="${prompt} Additional instructions: ${INSTRUCTIONS}"
+
+          yoke --prompt "$prompt" || true
+
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No changes produced by remediation run."
+            if [ -n "${YOKE_CLOUD_TOKEN:-}" ]; then
+              curl -sS -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
+                -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
+                -H "Content-Type: application/json" \
+                -d '{"status":"failed","error_message":"Remediation workflow produced no file changes"}' || true
+            fi
+            exit 1
+          fi
+
+          git config user.name "yoke-bot[bot]"
+          git config user.email "yoke-bot[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix: ${FINDING_TITLE}"
+          git push -u origin "$branch"
+
+          pr_url="$(gh pr create \
+            --title "fix: ${FINDING_TITLE}" \
+            --body "$(printf 'Automated remediation dispatched from **Yoke Cloud**.\n\n- File: `%s`\n- Finding: %s\n\n<!-- yoke-remediation-id: %s -->' "$TARGET_FILE" "$FINDING_TITLE" "$REMEDIATION_ID")")"
+          pr_number="$(echo "$pr_url" | grep -oE '[0-9]+$' || true)"
+
+          if [ -n "${YOKE_CLOUD_TOKEN:-}" ]; then
+            curl -sS -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
+              -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "$(jq -n \
+                --arg status "open" \
+                --arg pr_url "$pr_url" \
+                --arg head_branch "$branch" \
+                --arg pr_number "$pr_number" \
+                '{status: $status, pr_url: $pr_url, head_branch: $head_branch, pr_number: ($pr_number | tonumber?)}')" || true
+          fi

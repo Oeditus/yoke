@@ -10,6 +10,7 @@ defmodule Yoke.Brain.SessionRetryBudgetTest do
   credentials are involved.
   """
   use ExUnit.Case, async: false
+  @moduletag :app
   @moduletag :tmp_dir
 
   alias Yoke.Brain.Session

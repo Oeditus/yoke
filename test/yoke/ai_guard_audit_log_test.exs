@@ -68,20 +68,25 @@ defmodule Yoke.AIGuard.AuditLogTest do
 
   describe "degraded mode" do
     test "append/2 is a no-op when the writer is not running", %{tmp_dir: dir} do
-      pid = Process.whereis(AuditLog)
-      if pid, do: GenServer.stop(pid)
+      # Terminate via Yoke.Supervisor so the :rest_for_one supervisor does not
+      # auto-restart AuditLog (which would race with manual restart and tear
+      # down downstream children like Yoke.Brain.SessionSupervisor).
+      assert :ok = Supervisor.terminate_child(Yoke.Supervisor, AuditLog)
+
+      on_exit(fn ->
+        case Supervisor.restart_child(Yoke.Supervisor, AuditLog) do
+          {:ok, _} -> :ok
+          {:error, :running} -> :ok
+        end
+      end)
+
+      assert Process.whereis(AuditLog) == nil
 
       workspace = Path.join(dir, "no-writer")
       File.mkdir_p!(workspace)
 
       assert :ok = AuditLog.append(workspace, "{\"a\":1}\n")
       refute File.exists?(AuditLog.path(workspace))
-    after
-      # Restore the supervised writer for the rest of the suite.
-      case AuditLog.start_link([]) do
-        {:ok, _} -> :ok
-        {:error, {:already_started, _}} -> :ok
-      end
     end
   end
 
