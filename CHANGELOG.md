@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.39.1] - 2026-12-24
+
+### Added
+
+- **Yoke Cloud project audit commands (`yoke cloud audit`)**:
+  - Added `list`, `run`, `show <id>`, `plan <id>`, and `execute <id> <phase_id>` subcommands for managing project audits and remediation phases.
+  - Support repository filtering and automatic local repository detection, branch selection, focus and instruction options, Markdown audit uploads with `--file`, and phase execution kind selection with `--kind`.
+- **Project audit API client (`Yoke.Cloud.DashboardClient`)**: Added `/v1/client/audits` endpoints for listing, creating, and retrieving audits, splitting findings, updating finding status, planning remediation phases, and executing phases, with regression coverage for HTTP methods, paths, and request bodies.
+
 ## [0.39.0] - 2026-12-24
 
 ### Added
@@ -181,6 +190,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Event-driven lock waiting and job monitoring**: Replaced polling-based resource lock waiting in `Yoke.TaskEngine.Orchestrator` with `Registry`-dispatched `{:lock_released, resource_key}` notifications and improved process `:DOWN` monitoring in `Yoke.TaskEngine.JobManager`.
 - **LMML 0.3 integration**: Updated `:lmml` to `~> 0.3` and streamlined LMML narrative-to-Markdown export in `Yoke.Brain.Session` and `Yoke.Brain.SessionLmml`.
 
+[0.39.1]: https://github.com/Oeditus/yoke/compare/v0.39.0...v0.39.1
 [0.39.0]: https://github.com/Oeditus/yoke/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/Oeditus/yoke/compare/v0.37.1...v0.38.0
 [0.37.1]: https://github.com/Oeditus/yoke/compare/v0.37.0...v0.37.1
