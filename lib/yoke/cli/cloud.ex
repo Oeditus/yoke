@@ -206,8 +206,14 @@ defmodule Yoke.CLI.Cloud do
     do: audit_execute(client, audit_id, phase_id, opts)
 
   defp dispatch_audit(other, _client, _opts) do
-    IO.puts(Formatter.format_error("Unknown `yoke cloud audit` arguments: #{Enum.join(other, " ")}"))
-    IO.puts("Usage: yoke cloud audit [list | run | show <id> | plan <id> | execute <id> <phase_id>]")
+    IO.puts(
+      Formatter.format_error("Unknown `yoke cloud audit` arguments: #{Enum.join(other, " ")}")
+    )
+
+    IO.puts(
+      "Usage: yoke cloud audit [list | run | show <id> | plan <id> | execute <id> <phase_id>]"
+    )
+
     2
   end
 
@@ -216,7 +222,10 @@ defmodule Yoke.CLI.Cloud do
 
     case DashboardClient.project_audits(client, params) do
       {:ok, %{"audits" => []}} ->
-        IO.puts("No cloud project audits found. Run `yoke cloud audit run --repo owner/name` to start one.")
+        IO.puts(
+          "No cloud project audits found. Run `yoke cloud audit run --repo owner/name` to start one."
+        )
+
         0
 
       {:ok, %{"audits" => audits}} ->
@@ -305,14 +314,21 @@ defmodule Yoke.CLI.Cloud do
         IO.puts("\nFindings (#{length(a["findings"] || [])}):")
 
         Enum.each(a["findings"] || [], fn f ->
-          loc = if f["file"], do: " (#{f["file"]}#{if f["line"], do: ":#{f["line"]}", else: ""})", else: ""
+          loc =
+            if f["file"],
+              do: " (#{f["file"]}#{if f["line"], do: ":#{f["line"]}", else: ""})",
+              else: ""
+
           IO.puts("  #{f["position"]}. [#{f["severity"]}] [#{f["status"]}] #{f["title"]}#{loc}")
         end)
 
         IO.puts("\nPhases (#{length(a["phases"] || [])}):")
 
         Enum.each(a["phases"] || [], fn p ->
-          IO.puts("  Phase #{p["position"]} (#{p["id"]}) [#{p["status"]}]: #{p["title"]} — #{p["findings_count"]} findings")
+          IO.puts(
+            "  Phase #{p["position"]} (#{p["id"]}) [#{p["status"]}]: #{p["title"]} — #{p["findings_count"]} findings"
+          )
+
           if p["instruction"], do: IO.puts("    Instruction: #{p["instruction"]}")
         end)
 
@@ -334,7 +350,9 @@ defmodule Yoke.CLI.Cloud do
         )
 
         Enum.each(a["phases"] || [], fn p ->
-          IO.puts("  Phase #{p["position"]} (#{p["id"]}): #{p["title"]} (#{p["findings_count"]} findings)")
+          IO.puts(
+            "  Phase #{p["position"]} (#{p["id"]}): #{p["title"]} (#{p["findings_count"]} findings)"
+          )
         end)
 
         0

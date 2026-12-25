@@ -23,7 +23,8 @@ defmodule Yoke.Cloud.AuditClientTest do
         {:ok, %{status: 200, body: %{"ok" => true}}}
       end)
 
-    assert {:ok, %{"ok" => true}} = DashboardClient.project_audits(client, %{"repo" => "acme/api"})
+    assert {:ok, %{"ok" => true}} =
+             DashboardClient.project_audits(client, %{"repo" => "acme/api"})
 
     assert_receive {:http_call, :get,
                     "https://cloud.example.com/v1/client/audits?repo=acme%2Fapi", nil}

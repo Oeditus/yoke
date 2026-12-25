@@ -139,7 +139,12 @@ defmodule Yoke.Cloud.DashboardClient do
   end
 
   def plan_audit_phases(client, audit_id, params) when is_binary(audit_id) and is_map(params) do
-    request(client, :post, "/v1/client/audits/#{URI.encode_www_form(audit_id)}/phases/plan", params)
+    request(
+      client,
+      :post,
+      "/v1/client/audits/#{URI.encode_www_form(audit_id)}/phases/plan",
+      params
+    )
   end
 
   def execute_audit_phase(client, audit_id, phase_id, params \\ %{})
