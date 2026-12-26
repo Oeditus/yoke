@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.39.2] - 2026-12-26
+
+### Added
+
+- **Unfinished-tasks prompt indicator (`[⌛]`)**: `Yoke.CLI.LineEditor.build_prompt/6` now displays a yellow `[⌛]` hint right before `❯` across all prompt styles (`starship`, `extended`, `compact`, `minimal`, and custom templates via `{pending}`/`{unfinished}`) whenever background packages, active TaskEngine tasks, or JobManager jobs are still running. A clean prompt appears if and only if no unfinished tasks and no pending background notices remain.
+
+### Changed
+
+- **Cleaner plan-gate display**: `Yoke.PlanGate.render_plan/2` now hides guardrails and rules by default (`show_rules: false`), stripping injected rules/practices/lessons/episodes preambles and `Guardrails`/`Rules` Markdown sections so the approval prompt shows just the task description and answer variants. `Yoke.Brain.Session` and `Yoke.Workflow.Plan.draft/2` also strip injected preambles before drafting plans.
+
+### Fixed
+
+- **Ghostty / macOS spinner flicker**: `Yoke.CLI.Spinner` now writes each frame in a single atomic `IO.write` wrapped in DEC Mode 2026 Synchronized Output (`\e[?2026h`…`\e[?2026l`) using overwrite-in-place + clear-to-EOL (`\e[K`) and ANSI-aware width truncation (`LineEditor.truncate_to_width/2`), preventing blank-frame blinking on fast decoupled GPU terminals. `Yoke.CLI.LogFormatter` also wraps active-spinner log interjection in synchronized output.
+- **Background task prompt refresh**: `Yoke.Brain.Session` now schedules an asynchronous `TerminalOwner.redraw/0` when background subagents or jobs finish so the prompt badges update immediately.
+
 ## [0.39.1] - 2026-12-24
 
 ### Added
