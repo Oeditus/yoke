@@ -73,6 +73,72 @@ defmodule Yoke.LineEditorTest do
         end
       end
     end
+
+    test "shows [⌛] when unfinished tasks are present across all styles and clean prompt only when none" do
+      for style <- ["starship", "extended", "compact", "minimal"] do
+        tmp_dir =
+          Path.join(
+            System.tmp_dir!(),
+            "yoke_test_unfinished_#{style}_#{System.unique_integer([:positive])}"
+          )
+
+        File.mkdir_p!(Path.join(tmp_dir, ".yoke"))
+        File.write!(Path.join(tmp_dir, ".yoke/config.json"), ~s({"prompt_style": "#{style}"}))
+
+        try do
+          prompt_clean =
+            LineEditor.build_prompt("02ec14fa-0fae", "deepseek-chat", :local, tmp_dir, false,
+              unfinished_tasks?: false,
+              pending_followup?: false
+            )
+
+          clean = String.replace(prompt_clean, ~r/\e\[[0-9;?]*[a-zA-Z~]/, "")
+          refute String.contains?(clean, "[⌛]")
+          refute String.contains?(clean, "[⚡]")
+          assert String.ends_with?(clean, "❯ ")
+
+          prompt_unfinished =
+            LineEditor.build_prompt("02ec14fa-0fae", "deepseek-chat", :local, tmp_dir, false,
+              unfinished_tasks?: true,
+              pending_followup?: false
+            )
+
+          clean_unfinished = String.replace(prompt_unfinished, ~r/\e\[[0-9;?]*[a-zA-Z~]/, "")
+
+          assert String.ends_with?(clean_unfinished, "[⌛] ❯ "),
+                 "Expected style #{style} to end with '[⌛] ❯ ', got: #{inspect(clean_unfinished)}"
+
+          prompt_both =
+            LineEditor.build_prompt("02ec14fa-0fae", "deepseek-chat", :local, tmp_dir, false,
+              unfinished_tasks?: true,
+              pending_followup?: true
+            )
+
+          clean_both = String.replace(prompt_both, ~r/\e\[[0-9;?]*[a-zA-Z~]/, "")
+
+          assert String.ends_with?(clean_both, "[⌛] [⚡] ❯ "),
+                 "Expected style #{style} to end with '[⌛] [⚡] ❯ ', got: #{inspect(clean_both)}"
+        after
+          File.rm_rf(tmp_dir)
+        end
+      end
+    end
+
+    test "automatically detects active PackageTracker tasks and renders [⌛] until finished" do
+      {:ok, _id} = Yoke.TaskEngine.PackageTracker.register("[A] background work", :subagent)
+
+      try do
+        prompt_during = LineEditor.build_prompt("main", "deepseek-chat", :local, ".", false)
+        clean_during = String.replace(prompt_during, ~r/\e\[[0-9;?]*[a-zA-Z~]/, "")
+        assert String.contains?(clean_during, "[⌛]")
+      after
+        Yoke.TaskEngine.PackageTracker.unregister()
+      end
+
+      prompt_after = LineEditor.build_prompt("main", "deepseek-chat", :local, ".", false)
+      clean_after = String.replace(prompt_after, ~r/\e\[[0-9;?]*[a-zA-Z~]/, "")
+      refute String.contains?(clean_after, "[⌛]")
+    end
   end
 
   describe "persistent history" do

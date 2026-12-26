@@ -174,9 +174,13 @@ defmodule Yoke.CLI.LineEditor do
   with no live session.
 
   Accepts an optional 6th argument `opts` (or boolean) specifying options such
-  as `:pending_followup?` (or `:pending_followup`). When an automated follow-up
-  turn is available (e.g. from finished background jobs or async subagents),
-  a yellow `[⚡]` indicator is rendered at the end of the prompt right before `❯`.
+  as `:pending_followup?` (or `:pending_followup`) and `:unfinished_tasks?`
+  (or `:pending_tasks?`). When background tasks, async subagents, or jobs are
+  not yet finished, a yellow `[⌛]` indicator is rendered right before `❯`;
+  when an automated follow-up turn is available (e.g. from finished background
+  jobs or async subagents), a yellow `[⚡]` indicator is rendered right before
+  `❯`. The clean prompt (no status badges) is rendered if and only if there
+  are no unfinished tasks and no pending follow-up notices.
   """
   def build_prompt(
         session_id,
@@ -216,19 +220,62 @@ defmodule Yoke.CLI.LineEditor do
           false
       end
 
+    unfinished? =
+      cond do
+        is_list(opts) ->
+          case Keyword.fetch(opts, :unfinished_tasks?) do
+            {:ok, val} ->
+              !!val
+
+            :error ->
+              case Keyword.fetch(opts, :pending_tasks?) do
+                {:ok, val} -> !!val
+                :error -> unfinished_tasks_present?()
+              end
+          end
+
+        is_map(opts) ->
+          cond do
+            Map.has_key?(opts, :unfinished_tasks?) -> !!Map.get(opts, :unfinished_tasks?)
+            Map.has_key?(opts, :pending_tasks?) -> !!Map.get(opts, :pending_tasks?)
+            true -> unfinished_tasks_present?()
+          end
+
+        true ->
+          unfinished_tasks_present?()
+      end
+
     case style do
       "starship" ->
-        build_starship_prompt(session_id, model, hands_mode, cwd, sandbox?, followup?)
+        build_starship_prompt(
+          session_id,
+          model,
+          hands_mode,
+          cwd,
+          sandbox?,
+          followup?,
+          unfinished?
+        )
 
       "extended" ->
-        build_extended_prompt(session_id, model, hands_mode, cwd, sandbox?, followup?)
+        build_extended_prompt(
+          session_id,
+          model,
+          hands_mode,
+          cwd,
+          sandbox?,
+          followup?,
+          unfinished?
+        )
 
       "compact" ->
-        build_compact_prompt(session_id, model, cwd, followup?)
+        build_compact_prompt(session_id, model, cwd, followup?, unfinished?)
 
       "minimal" ->
-        if followup? do
-          "#{Formatter.yellow()}[⚡]#{Formatter.reset()} #{Formatter.cyan()}❯#{Formatter.reset()} "
+        badges = prompt_status_badges(unfinished?, followup?)
+
+        if badges != "" do
+          "#{String.trim_leading(badges)} #{Formatter.cyan()}❯#{Formatter.reset()} "
         else
           "#{Formatter.cyan()}❯#{Formatter.reset()} "
         end
@@ -239,6 +286,9 @@ defmodule Yoke.CLI.LineEditor do
         task_str =
           if running_units_count() > 0, do: "󱐋#{running_units_count()} running", else: "idle"
 
+        pending_badge =
+          if unfinished?, do: "#{Formatter.yellow()}[⌛]#{Formatter.reset()}", else: ""
+
         followup_badge =
           if followup?, do: "#{Formatter.yellow()}[⚡]#{Formatter.reset()}", else: ""
 
@@ -248,19 +298,37 @@ defmodule Yoke.CLI.LineEditor do
           |> String.replace("{model}", model)
           |> String.replace("{mode}", to_string(hands_mode))
           |> String.replace("{tasks}", task_str)
+          |> String.replace("{pending}", pending_badge)
+          |> String.replace("{unfinished}", pending_badge)
           |> String.replace("{followup}", followup_badge)
 
-        if followup? and not String.contains?(template, "{followup}") do
+        extra_badges =
+          [
+            if(
+              unfinished? and not String.contains?(template, "{pending}") and
+                not String.contains?(template, "{unfinished}"),
+              do: pending_badge,
+              else: nil
+            ),
+            if(followup? and not String.contains?(template, "{followup}"),
+              do: followup_badge,
+              else: nil
+            )
+          ]
+          |> Enum.reject(&is_nil/1)
+          |> Enum.join(" ")
+
+        if extra_badges != "" do
           cond do
             String.contains?(rendered, "❯") ->
-              String.replace(rendered, "❯", "#{followup_badge} ❯", global: false)
+              String.replace(rendered, "❯", "#{extra_badges} ❯", global: false)
 
             String.ends_with?(rendered, "> ") ->
               String.slice(rendered, 0, String.length(rendered) - 2) <>
-                "#{followup_badge} > "
+                "#{extra_badges} > "
 
             true ->
-              rendered <> " #{followup_badge}"
+              rendered <> " #{extra_badges}"
           end
         else
           rendered
@@ -268,7 +336,25 @@ defmodule Yoke.CLI.LineEditor do
     end
   end
 
-  defp build_starship_prompt(_session_id, model, hands_mode, cwd, sandbox?, followup?) do
+  defp prompt_status_badges(unfinished?, followup?) do
+    pending_badge =
+      if unfinished?, do: " #{Formatter.yellow()}[⌛]#{Formatter.reset()}", else: ""
+
+    followup_badge =
+      if followup?, do: " #{Formatter.yellow()}[⚡]#{Formatter.reset()}", else: ""
+
+    pending_badge <> followup_badge
+  end
+
+  defp build_starship_prompt(
+         _session_id,
+         model,
+         hands_mode,
+         cwd,
+         sandbox?,
+         followup?,
+         unfinished?
+       ) do
     folder = Path.basename(Path.expand(cwd))
     branch = Yoke.Git.current_branch(cwd)
     branch_str = if branch != "", do: " 󰘬 #{branch}", else: ""
@@ -298,12 +384,7 @@ defmodule Yoke.CLI.LineEditor do
         other -> " 󰖟 #{other}"
       end
 
-    followup_badge =
-      if followup? do
-        " #{Formatter.yellow()}[⚡]#{Formatter.reset()}"
-      else
-        ""
-      end
+    status_badges = prompt_status_badges(unfinished?, followup?)
 
     line =
       "#{Formatter.cyan()}󰉋 #{folder}#{Formatter.reset()}" <>
@@ -311,12 +392,20 @@ defmodule Yoke.CLI.LineEditor do
         " #{Formatter.green()}#{model_icon} #{model}#{Formatter.reset()}" <>
         "#{Formatter.yellow()}#{sandbox}#{mode_badge}#{Formatter.reset()}" <>
         task_badge <>
-        followup_badge
+        status_badges
 
     "#{line} #{Formatter.cyan()}❯#{Formatter.reset()} "
   end
 
-  defp build_extended_prompt(session_id, model, hands_mode, cwd, sandbox?, followup?) do
+  defp build_extended_prompt(
+         session_id,
+         model,
+         hands_mode,
+         cwd,
+         sandbox?,
+         followup?,
+         unfinished?
+       ) do
     folder = Path.basename(Path.expand(cwd))
     branch = Yoke.Git.current_branch(cwd)
     branch_str = if branch != "", do: " 󰘬 #{branch}", else: ""
@@ -336,13 +425,7 @@ defmodule Yoke.CLI.LineEditor do
       end
 
     short_id = String.slice(session_id, 0, 8)
-
-    followup_badge =
-      if followup? do
-        " #{Formatter.yellow()}[⚡]#{Formatter.reset()}"
-      else
-        ""
-      end
+    status_badges = prompt_status_badges(unfinished?, followup?)
 
     model_icon =
       case model do
@@ -360,24 +443,18 @@ defmodule Yoke.CLI.LineEditor do
         "#{Formatter.dim()} [id:#{short_id}]#{Formatter.reset()}" <>
         "#{Formatter.yellow()}#{sandbox}#{mode_badge}#{Formatter.reset()}" <>
         task_badge <>
-        followup_badge
+        status_badges
 
     "#{line} #{Formatter.cyan()}❯#{Formatter.reset()} "
   end
 
-  defp build_compact_prompt(_session_id, model, cwd, followup?) do
+  defp build_compact_prompt(_session_id, model, cwd, followup?, unfinished?) do
     folder = Path.basename(Path.expand(cwd))
     branch = Yoke.Git.current_branch(cwd)
     branch_str = if branch != "", do: "  #{branch}", else: ""
+    status_badges = prompt_status_badges(unfinished?, followup?)
 
-    followup_badge =
-      if followup? do
-        " #{Formatter.yellow()}[⚡]#{Formatter.reset()}"
-      else
-        ""
-      end
-
-    "#{Formatter.cyan()}#{folder}#{Formatter.magenta()}#{branch_str}#{Formatter.reset()} [#{model}]#{followup_badge} #{Formatter.cyan()}❯#{Formatter.reset()} "
+    "#{Formatter.cyan()}#{folder}#{Formatter.magenta()}#{branch_str}#{Formatter.reset()} [#{model}]#{status_badges} #{Formatter.cyan()}❯#{Formatter.reset()} "
   end
 
   # ---------------------------------------------------------------------
@@ -2534,11 +2611,31 @@ defmodule Yoke.CLI.LineEditor do
     Map.get(Config.load_config(), "enable_context_gauge", true)
   end
 
+  @doc """
+  Returns true when any background task, named package (subagent/workflow
+  subtask), or async shell job is still running and not yet finished.
+  """
+  def unfinished_tasks_present? do
+    running_units_count() > 0 or running_jobs_count() > 0
+  end
+
   # Total in-flight units (named packages + individual tool-call workers) for
   # the prompt's "N running" badge.
   defp running_units_count do
     length(PackageTracker.list()) +
       length(Yoke.TaskEngine.Supervisor.list_active_tasks())
+  end
+
+  defp running_jobs_count do
+    if Process.whereis(Yoke.TaskEngine.JobManager) do
+      length(Yoke.TaskEngine.JobManager.running_jobs())
+    else
+      0
+    end
+  rescue
+    _ -> 0
+  catch
+    _, _ -> 0
   end
 
   # DeepSeek's chat/reasoner models currently expose a 64K-token context

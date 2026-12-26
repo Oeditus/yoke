@@ -61,7 +61,7 @@ defmodule Yoke.CLI.LogFormatter do
           # is unreachable anyway -- but guard it so no escape byte can ever
           # reach a CI log even if the spinner state were stale.
           if Yoke.CLI.Output.tty?() do
-            "\r\e[2K" <> base_line <> "\r" <> current_spinner
+            "\e[?2026h\r\e[2K" <> base_line <> "\r" <> current_spinner <> "\e[K\e[?2026l"
           else
             base_line
           end

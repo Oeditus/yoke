@@ -1525,7 +1525,7 @@ defmodule Yoke.Brain.Session do
     if Yoke.CLI.TerminalOwner.active?() do
       status_msg = "Async subagent '#{sub_id}' completed."
       Yoke.CLI.TerminalOwner.interject(Yoke.CLI.Formatter.format_info(status_msg) <> "\r\n")
-      Yoke.CLI.TerminalOwner.redraw()
+      Task.start(fn -> Yoke.CLI.TerminalOwner.redraw() end)
     end
 
     {:noreply, new_state}
@@ -1555,6 +1555,11 @@ defmodule Yoke.Brain.Session do
     notice = %{"role" => "user", "content" => notice_content}
     new_state = append_or_buffer_notice(state, notice)
     SessionStore.save_session(new_state, state.cwd)
+
+    if Yoke.CLI.TerminalOwner.active?() do
+      Task.start(fn -> Yoke.CLI.TerminalOwner.redraw() end)
+    end
+
     {:noreply, new_state}
   end
 
@@ -2553,15 +2558,28 @@ defmodule Yoke.Brain.Session do
   end
 
   # The user's own most recent plain request, used as the seed for planning.
+  # Strips all system-injected preambles (prompt/execution rules, language
+  # practices, lessons learned, error-fix episodes) so the drafted plan shows
+  # only the task description rather than repeating guardrails/rules.
   defp latest_user_request(state) do
     state.messages
     |> Enum.reverse()
     |> Enum.find_value("", fn
-      %{"role" => "user", "content" => content} when is_binary(content) -> content
-      _ -> nil
+      %{"role" => "user", "content" => content} when is_binary(content) ->
+        content
+
+      %{"role" => "user", "content" => parts} when is_list(parts) ->
+        parts
+        |> Enum.filter(fn
+          %{"type" => "text", "text" => text} when is_binary(text) -> true
+          _ -> false
+        end)
+        |> Enum.map_join("\n", & &1["text"])
+
+      _ ->
+        nil
     end)
-    |> String.replace_prefix("=== Prompt & Execution Rules ===", "")
-    |> String.trim()
+    |> SessionStore.clean_prompt_text()
   end
 
   @doc "Sanitizes message history to ensure all assistant tool_calls are followed by matching tool response messages and all strings are valid UTF-8."

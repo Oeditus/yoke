@@ -114,11 +114,28 @@ defmodule Yoke.PlanGate do
   Renders a `plan` map into a short, readable Markdown-ish binary.
 
   Accepts optional string keys `"summary"`, `"steps"` (a list of strings or
-  maps), and `"files"` (a list). Falls back to a friendly notice when there is
-  nothing usable to render.
+  maps), and `"files"` (a list). By default (`show_rules: false`), injected
+  guardrails/rules preambles and rule/guardrail sections are omitted so the
+  approval prompt shows just the task description and options. Pass
+  `show_rules: true` to include rules/guardrails when explicitly requested.
+  Falls back to a friendly notice when there is nothing usable to render.
   """
-  def render_plan(plan) when is_map(plan) do
-    summary = Map.get(plan, "summary", Map.get(plan, :summary, ""))
+  def render_plan(plan, opts \\ [])
+
+  def render_plan(plan, opts) when is_map(plan) do
+    show_rules? = Keyword.get(opts, :show_rules, false)
+
+    raw_summary =
+      plan
+      |> Map.get("summary", Map.get(plan, :summary, ""))
+      |> to_string()
+
+    summary =
+      if show_rules? do
+        String.trim(raw_summary)
+      else
+        strip_rules_and_guardrails(raw_summary)
+      end
 
     steps =
       Map.get(plan, "steps", Map.get(plan, :steps, []))
@@ -128,7 +145,15 @@ defmodule Yoke.PlanGate do
       Map.get(plan, "files", Map.get(plan, :files, []))
       |> normalize_list()
 
-    if summary == "" and steps == [] and files == [] do
+    rules =
+      if show_rules? do
+        (Map.get(plan, "rules", Map.get(plan, :rules, [])) |> normalize_list()) ++
+          (Map.get(plan, "guardrails", Map.get(plan, :guardrails, [])) |> normalize_list())
+      else
+        []
+      end
+
+    if summary == "" and steps == [] and files == [] and rules == [] do
       "(no plan structure provided)"
     else
       [
@@ -140,6 +165,10 @@ defmodule Yoke.PlanGate do
         if(files == [],
           do: nil,
           else: "## Files\n\n" <> Enum.map_join(files, "\n", &("- `" <> &1 <> "`"))
+        ),
+        if(rules == [],
+          do: nil,
+          else: "## Guardrails & Rules\n\n" <> Enum.map_join(rules, "\n", &("- " <> &1))
         )
       ]
       |> Enum.reject(&is_nil/1)
@@ -147,7 +176,7 @@ defmodule Yoke.PlanGate do
     end
   end
 
-  def render_plan(_), do: "(no plan structure provided)"
+  def render_plan(_, _opts), do: "(no plan structure provided)"
 
   @doc """
   Maps a user's approval-modal selection to a decision atom.
@@ -273,11 +302,66 @@ defmodule Yoke.PlanGate do
 
   defp normalize_call(_), do: {"", %{}}
 
+  defp strip_rules_and_guardrails(text) when is_binary(text) do
+    text
+    |> Yoke.Brain.SessionStore.clean_prompt_text()
+    |> remove_rule_sections()
+    |> String.trim()
+  end
+
+  # Strips Markdown sections whose headings are exclusively about guardrails or
+  # execution/project rules (e.g. `## Guardrails`, `### Rules`,
+  # `## Prompt & Execution Rules`, `## Guardrails & Rules`), stopping at the
+  # next non-rule heading.
+  defp remove_rule_sections(text) do
+    lines = String.split(text, "\n")
+
+    {kept_rev, _skipping?} =
+      Enum.reduce(lines, {[], false}, fn line, {acc, skipping?} ->
+        case Regex.run(~r/^(#+)\s+(.+?)\s*$/, line) do
+          [_, _hashes, heading] ->
+            if rule_or_guardrail_heading?(heading) do
+              {acc, true}
+            else
+              {[line | acc], false}
+            end
+
+          _ ->
+            if skipping? do
+              {acc, true}
+            else
+              {[line | acc], false}
+            end
+        end
+      end)
+
+    kept_rev
+    |> Enum.reverse()
+    |> Enum.join("\n")
+    |> String.replace(~r/\n{3,}/, "\n\n")
+  end
+
+  defp rule_or_guardrail_heading?(heading) do
+    Regex.match?(
+      ~r/^(?:project\s+|prompt\s*&\s*|execution\s+|safety\s+)?(?:guardrails?(?:\s*(?:&|and)\s*rules?)?|rules?(?:\s*(?:&|and)\s*guardrails?)?)\b/i,
+      String.trim(heading)
+    )
+  end
+
   defp normalize_steps(steps) when is_list(steps) do
     Enum.map(steps, fn
-      step when is_binary(step) -> step
-      step when is_map(step) -> Map.get(step, "description", Map.get(step, :description, ""))
-      _ -> ""
+      step when is_binary(step) ->
+        step
+
+      step when is_map(step) ->
+        Map.get(
+          step,
+          "description",
+          Map.get(step, :description, Map.get(step, "summary", Map.get(step, :summary, "")))
+        )
+
+      _ ->
+        ""
     end)
     |> Enum.reject(&(&1 == ""))
   end

@@ -106,4 +106,10 @@ defmodule Yoke.CLI.SpinnerTest do
     Spinner.stop()
     refute Spinner.paused?()
   end
+
+  test "frame_payload/1 emits a single synchronized overwrite-then-clear-tail sequence" do
+    payload = Spinner.frame_payload("⠋ Thinking…")
+    assert payload == "\e[?2026h\r⠋ Thinking…\e[K\e[?2026l"
+    refute String.contains?(payload, "\e[2K")
+  end
 end

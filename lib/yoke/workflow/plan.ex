@@ -31,7 +31,8 @@ defmodule Yoke.Workflow.Plan do
   You are assisting Yoke's plan gate on a single, focused, tool-free \
   reasoning task. Follow the instruction exactly and respond with only what was \
   asked for -- no conversational preamble, no postamble, no markdown code fences \
-  unless explicitly requested.
+  unless explicitly requested. Focus strictly on the task itself; do not repeat \
+  or list project guardrails, execution rules, or general coding guidelines.
   """
 
   @doc """
@@ -56,7 +57,9 @@ defmodule Yoke.Workflow.Plan do
   Returns `{:error, reason}` if either LLM call fails.
   """
   def draft(task_text, opts \\ []) when is_binary(task_text) do
-    with {:ok, summary} <- llm_call(TaskDescription.prompt(task_text), opts),
+    clean_task = Yoke.Brain.SessionStore.clean_prompt_text(task_text)
+
+    with {:ok, summary} <- llm_call(TaskDescription.prompt(clean_task), opts),
          {:ok, split_text} <- llm_call(TaskSplit.split_prompt(summary), opts) do
       {:ok, build_plan(summary, split_text)}
     end

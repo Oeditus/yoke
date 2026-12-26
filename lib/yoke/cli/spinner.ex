@@ -306,8 +306,17 @@ defmodule Yoke.CLI.Spinner do
     raw_line = format_line(frame, state.title, state.tip, status_extra(state))
     cols = terminal_cols()
     line = truncate_line(raw_line, cols - 1)
-    IO.write("\r\e[2K")
-    IO.write(line)
+    IO.write(frame_payload(line))
+  end
+
+  @doc false
+  def frame_payload(line) when is_binary(line) do
+    # Single atomic write wrapped in DEC Mode 2026 Synchronized Output
+    # (\e[?2026h ... \e[?2026l) with overwrite-in-place + clear-to-EOL (\e[K).
+    # Splitting `\r\e[2K` and `line` across two writes causes terminals with
+    # fast decoupled GPU renderers (such as Ghostty on macOS) to paint a blank
+    # frame between erase and redraw, making the status line blink.
+    "\e[?2026h\r" <> line <> "\e[K\e[?2026l"
   end
 
   defp terminal_cols do
@@ -318,15 +327,7 @@ defmodule Yoke.CLI.Spinner do
   end
 
   defp truncate_line(line, max_cols) do
-    if Yoke.CLI.QuestionPrompt.display_width(line) > max_cols do
-      try do
-        Owl.Data.truncate(line, max_cols) |> to_string()
-      rescue
-        _ -> line
-      end
-    else
-      line
-    end
+    Yoke.CLI.LineEditor.truncate_to_width(line, max(max_cols, 1))
   end
 
   # Builds the live "(elapsed) ⚡N parallel" fragment shown while the spinner

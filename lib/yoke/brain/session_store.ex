@@ -794,6 +794,17 @@ defmodule Yoke.Brain.SessionStore do
             ""
           )
 
+        # 2b. Self-improvement error-fix episodes preamble: "### Relevant Past Error-Fix Episodes ..."
+        Regex.match?(
+          ~r/^###\s+Relevant Past Error-Fix Episodes[^\n]*(?:\n\s*[-*][^\n]*)*\s*/s,
+          trimmed
+        ) ->
+          Regex.replace(
+            ~r/^###\s+Relevant Past Error-Fix Episodes[^\n]*(?:\n\s*[-*][^\n]*)*\s*/s,
+            trimmed,
+            ""
+          )
+
         # 3. Leading async callback header: "=== Async Subagent Result (...) ==="
         Regex.match?(~r/^===\s*Async[^\n]+===\s*/s, trimmed) ->
           Regex.replace(~r/^===\s*Async[^\n]+===\s*/s, trimmed, "")

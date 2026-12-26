@@ -227,6 +227,69 @@ defmodule Yoke.PlanGateTest do
       assert PlanGate.render_plan(nil) == "(no plan structure provided)"
       assert PlanGate.render_plan(%{}) == "(no plan structure provided)"
     end
+
+    test "handles steps as maps with summary" do
+      plan = %{
+        "summary" => "Split task",
+        "steps" => [%{"id" => "a", "summary" => "first subtask"}]
+      }
+
+      rendered = PlanGate.render_plan(plan)
+      assert rendered =~ "first subtask"
+    end
+
+    test "hides guardrails and rules by default" do
+      plan = %{
+        "summary" => """
+        === Prompt & Execution Rules ===
+
+        - Never break tests
+
+        ===============================
+
+        ### Relevant Past Error-Fix Episodes
+        - Error `foo` → Fix: bar (seen 2x)
+
+        ### Goal
+        Add pagination to the endpoint.
+
+        ## Guardrails & Rules
+        - Do not touch unrelated files
+        - Always run mix format
+
+        ### Acceptance Criteria
+        Returns paginated JSON.
+        """,
+        "steps" => ["Update controller", "Add tests"],
+        "rules" => ["Keep changes minimal"],
+        "guardrails" => ["No force pushes"]
+      }
+
+      rendered = PlanGate.render_plan(plan)
+
+      assert rendered =~ "Add pagination to the endpoint."
+      assert rendered =~ "Returns paginated JSON."
+      assert rendered =~ "Update controller"
+      refute rendered =~ "Never break tests"
+      refute rendered =~ "Relevant Past Error-Fix Episodes"
+      refute rendered =~ "Do not touch unrelated files"
+      refute rendered =~ "Keep changes minimal"
+      refute rendered =~ "No force pushes"
+    end
+
+    test "includes guardrails and rules when show_rules: true" do
+      plan = %{
+        "summary" => "### Goal\nRefactor\n\n## Guardrails\n- Stay within scope",
+        "rules" => ["Keep changes minimal"],
+        "guardrails" => ["No force pushes"]
+      }
+
+      rendered = PlanGate.render_plan(plan, show_rules: true)
+
+      assert rendered =~ "Stay within scope"
+      assert rendered =~ "Keep changes minimal"
+      assert rendered =~ "No force pushes"
+    end
   end
 
   describe "decision_from_selection/1" do
