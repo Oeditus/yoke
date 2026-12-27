@@ -3344,20 +3344,27 @@ defmodule Yoke.CLI.LineEditor do
   end
 
   defp purge_dead_io_requests_on_pid(pid) when is_pid(pid) do
-    :sys.replace_state(pid, fn
-      {statem_state, data} when is_tuple(data) and elem(data, 0) == :state ->
-        clean_group_statem_state(statem_state, data, fn
-          item when is_tuple(item) and tuple_size(item) >= 3 and elem(item, 0) == :input_state ->
-            from = elem(item, 1)
-            is_pid(from) and not Process.alive?(from)
+    if group_process?(pid) do
+      :sys.replace_state(
+        pid,
+        fn
+          {statem_state, data} when is_tuple(data) and elem(data, 0) == :state ->
+            clean_group_statem_state(statem_state, data, fn
+              item
+              when is_tuple(item) and tuple_size(item) >= 3 and elem(item, 0) == :input_state ->
+                from = elem(item, 1)
+                is_pid(from) and not Process.alive?(from)
 
-          _ ->
-            false
-        end)
+              _ ->
+                false
+            end)
 
-      other ->
-        other
-    end)
+          other ->
+            other
+        end,
+        100
+      )
+    end
 
     :ok
   rescue
@@ -3374,23 +3381,27 @@ defmodule Yoke.CLI.LineEditor do
         true -> nil
       end
 
-    if is_pid(pid) do
-      :sys.replace_state(pid, fn
-        {statem_state, data} when is_tuple(data) and elem(data, 0) == :state ->
-          clean_group_statem_state(statem_state, data, fn
-            item
-            when is_tuple(item) and tuple_size(item) >= 3 and elem(item, 0) == :input_state ->
-              from = elem(item, 1)
-              mref = elem(item, 2)
-              mref == target_mref or (is_pid(from) and not Process.alive?(from))
+    if is_pid(pid) and group_process?(pid) do
+      :sys.replace_state(
+        pid,
+        fn
+          {statem_state, data} when is_tuple(data) and elem(data, 0) == :state ->
+            clean_group_statem_state(statem_state, data, fn
+              item
+              when is_tuple(item) and tuple_size(item) >= 3 and elem(item, 0) == :input_state ->
+                from = elem(item, 1)
+                mref = elem(item, 2)
+                mref == target_mref or (is_pid(from) and not Process.alive?(from))
 
-            _ ->
-              false
-          end)
+              _ ->
+                false
+            end)
 
-        other ->
-          other
-      end)
+          other ->
+            other
+        end,
+        100
+      )
     end
 
     :ok
@@ -3398,6 +3409,18 @@ defmodule Yoke.CLI.LineEditor do
     _ -> :ok
   catch
     _, _ -> :ok
+  end
+
+  # Only OTP `:group` processes implement `:sys` with the `#state{}` record we
+  # inspect/mutate. Supervised processes (such as `Yoke.CLI.InteractionServer`
+  # or a `Yoke.CLI.Interrupt` agent started from one) inherit
+  # `:application_master` as their group leader, which ignores `:sys` messages
+  # and would otherwise stall `:sys.replace_state` until timeout.
+  defp group_process?(pid) when is_pid(pid) do
+    case Process.info(pid, :dictionary) do
+      {:dictionary, dict} -> match?({:group, _, _}, Keyword.get(dict, :"$initial_call"))
+      _ -> false
+    end
   end
 
   defp clean_group_statem_state(statem_state, data, drop_fn) do
@@ -3448,7 +3471,7 @@ defmodule Yoke.CLI.LineEditor do
         true -> nil
       end
 
-    if is_pid(pid) do
+    if is_pid(pid) and group_process?(pid) do
       case :sys.get_state(pid, 50) do
         {_statem_state, data} when is_tuple(data) and elem(data, 0) == :state ->
           buf = elem(data, tuple_size(data) - 2)

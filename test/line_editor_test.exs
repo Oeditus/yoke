@@ -933,6 +933,16 @@ defmodule Yoke.LineEditorTest do
 
       assert IO.iodata_to_binary([first | rest]) == "\e[200~"
     end
+
+    test "purge_dead_io_requests/1 skips non-:group processes without waiting for :sys timeout" do
+      non_sys_pid = spawn(fn -> Process.sleep(:infinity) end)
+      on_exit(fn -> Process.exit(non_sys_pid, :kill) end)
+
+      {elapsed_us, result} = :timer.tc(fn -> LineEditor.purge_dead_io_requests(non_sys_pid) end)
+
+      assert result == :ok
+      assert elapsed_us < 100_000
+    end
   end
 
   describe "vertical cursor movement within a multi-line buffer" do

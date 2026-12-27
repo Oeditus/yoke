@@ -12,14 +12,18 @@ defmodule Yoke.CLI.InterruptTest do
     on_exit(fn ->
       case Process.whereis(Interrupt) do
         pid when is_pid(pid) ->
-          Agent.update(Interrupt, fn
-            %{watcher: watcher} when is_pid(watcher) ->
-              Process.exit(watcher, :kill)
-              nil
+          try do
+            Agent.update(Interrupt, fn
+              %{watcher: watcher} when is_pid(watcher) ->
+                Process.exit(watcher, :kill)
+                nil
 
-            _ ->
-              nil
-          end)
+              _ ->
+                nil
+            end)
+          catch
+            :exit, _ -> :ok
+          end
 
         _ ->
           :ok
@@ -72,6 +76,36 @@ defmodule Yoke.CLI.InterruptTest do
   end
 
   test "pause/0 from a different process kills the watcher immediately without waiting 500ms" do
+    watcher = spawn(fn -> Process.sleep(:infinity) end)
+
+    Agent.update(Interrupt, fn _ ->
+      %{watcher: watcher, session_pid: self()}
+    end)
+
+    {elapsed_us, result} =
+      :timer.tc(fn ->
+        Task.async(fn -> Interrupt.pause() end) |> Task.await()
+      end)
+
+    assert result == :ok
+    refute Process.alive?(watcher)
+    assert elapsed_us < 250_000
+    assert %{paused: true} = Agent.get(Interrupt, & &1)
+  end
+
+  test "pause/0 returns immediately even when Interrupt has a non-:group group_leader" do
+    # Simulate `Interrupt` having been started by a supervised process whose
+    # group_leader is `:application_master` (which ignores `:sys` messages).
+    non_sys_gl = spawn(fn -> Process.sleep(:infinity) end)
+    interrupt_pid = Process.whereis(Interrupt)
+    original_gl = Process.info(interrupt_pid, :group_leader) |> elem(1)
+    Process.group_leader(interrupt_pid, non_sys_gl)
+
+    on_exit(fn ->
+      if Process.alive?(interrupt_pid), do: Process.group_leader(interrupt_pid, original_gl)
+      Process.exit(non_sys_gl, :kill)
+    end)
+
     watcher = spawn(fn -> Process.sleep(:infinity) end)
 
     Agent.update(Interrupt, fn _ ->
