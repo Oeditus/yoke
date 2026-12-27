@@ -43,14 +43,15 @@ defmodule Yoke.CLI.Interrupt do
   def pause do
     ensure_started()
 
-    case Agent.get(__MODULE__, & &1) do
-      %{watcher: watcher, ref: ref, session_pid: session_pid} ->
-        stop_watcher(watcher, ref)
-        Agent.update(__MODULE__, fn _ -> %{session_pid: session_pid, paused: true} end)
+    Agent.get_and_update(__MODULE__, fn
+      %{watcher: watcher, session_pid: session_pid} = state ->
+        stop_watcher(watcher)
+        paused_state = state |> Map.delete(:watcher) |> Map.put(:paused, true)
+        {:ok, %{paused_state | session_pid: session_pid}}
 
-      _ ->
-        :ok
-    end
+      state ->
+        {:ok, state}
+    end)
   rescue
     _ -> :ok
   catch
@@ -63,17 +64,16 @@ defmodule Yoke.CLI.Interrupt do
   def resume do
     ensure_started()
 
-    case Agent.get(__MODULE__, & &1) do
-      %{session_pid: session_pid, paused: true} ->
-        {watcher, watcher_ref} = spawn_monitor(fn -> watch_for_interrupt(session_pid) end)
+    Agent.get_and_update(__MODULE__, fn
+      %{session_pid: session_pid, paused: true} = state ->
+        watcher_fn = Map.get(state, :watcher_fn, &watch_for_interrupt/1)
+        watcher = spawn(fn -> watcher_fn.(session_pid) end)
+        resumed_state = state |> Map.delete(:paused) |> Map.put(:watcher, watcher)
+        {:ok, resumed_state}
 
-        Agent.update(__MODULE__, fn _ ->
-          %{watcher: watcher, ref: watcher_ref, session_pid: session_pid}
-        end)
-
-      _ ->
-        :ok
-    end
+      state ->
+        {:ok, state}
+    end)
   rescue
     _ -> :ok
   catch
@@ -118,37 +118,58 @@ defmodule Yoke.CLI.Interrupt do
     Yoke.CLI.LineEditor.disable_flow_control()
     task = Task.async(turn_fun)
 
-    # `spawn_monitor/1` (rather than `spawn/1` + a later `Process.monitor/1`)
-    # guarantees we hold a monitor ref for the watcher from the instant it
-    # exists, so the `after` block below can synchronously wait for it to
-    # die before touching the terminal mode.
-    {watcher, watcher_ref} = spawn_monitor(fn -> watch_for_interrupt(session_pid) end)
+    watcher = spawn(fn -> watch_for_interrupt(session_pid) end)
 
-    Agent.update(__MODULE__, fn _ ->
-      %{watcher: watcher, ref: watcher_ref, session_pid: session_pid}
+    Agent.update(__MODULE__, fn
+      %{watcher: old_watcher} ->
+        stop_watcher(old_watcher)
+        %{watcher: watcher, session_pid: session_pid}
+
+      _ ->
+        %{watcher: watcher, session_pid: session_pid}
     end)
 
     try do
       Task.await(task, :infinity)
     after
-      pause()
-      Agent.update(__MODULE__, fn _ -> nil end)
+      stop()
       Yoke.CLI.LineEditor.purge_dead_io_requests()
       restore_tty_mode()
       Yoke.CLI.Formatter.flush()
     end
   end
 
+  defp stop do
+    Agent.get_and_update(__MODULE__, fn
+      %{watcher: watcher} ->
+        stop_watcher(watcher)
+        {:ok, nil}
+
+      _ ->
+        {:ok, nil}
+    end)
+  rescue
+    _ -> :ok
+  catch
+    _, _ -> :ok
+  end
+
   # Kills the watcher and waits (bounded) for its `:DOWN` before returning,
   # so no in-flight `set_raw_mode/0` can race the caller's `restore_tty_mode/0`,
   # then purges the killed watcher's orphaned `:get_chars` request from `:group`.
-  defp stop_watcher(watcher, ref) do
+  # Creates a fresh monitor in the calling process so `pause/0` invoked from a
+  # different process (e.g. a modal inside the turn task) receives `:DOWN`
+  # immediately instead of waiting out the 500ms timeout.
+  defp stop_watcher(watcher) when is_pid(watcher) do
+    ref = Process.monitor(watcher)
     Process.exit(watcher, :kill)
 
     receive do
-      {:DOWN, ^ref, :process, _pid, _reason} -> :ok
+      {:DOWN, ^ref, :process, ^watcher, _reason} -> :ok
     after
-      500 -> :ok
+      500 ->
+        Process.demonitor(ref, [:flush])
+        :ok
     end
 
     Yoke.CLI.LineEditor.purge_dead_io_requests()
