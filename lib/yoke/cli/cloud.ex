@@ -6,12 +6,14 @@ defmodule Yoke.CLI.Cloud do
     * `yoke cloud login` — authenticate via RFC 8628 browser Device Login
     * `yoke cloud logout` — revoke and clear stored credentials
     * `yoke cloud status` — print current authenticated org, role, and plan
-    * `yoke cloud audit` — list, trigger, inspect, plan phases, and execute Cloud Project Audits
+    * `yoke cloud audit` — list, trigger, bootstrap, inspect, plan phases, and execute Cloud Project Audits
   """
 
   alias Yoke.Audit
   alias Yoke.CLI.{CloudTUI, Formatter}
   alias Yoke.Cloud.{Credentials, DashboardClient, DeviceAuth}
+
+  @audit_workflow_rel_path ".github/workflows/yoke-audit.yml"
 
   @switches [
     url: :string,
@@ -22,6 +24,7 @@ defmodule Yoke.CLI.Cloud do
     file: :string,
     kind: :string,
     no_browser: :boolean,
+    yes: :boolean,
     help: :boolean
   ]
 
@@ -30,6 +33,7 @@ defmodule Yoke.CLI.Cloud do
     r: :repo,
     f: :focus,
     i: :instruction,
+    y: :yes,
     h: :help
   ]
 
@@ -51,6 +55,7 @@ defmodule Yoke.CLI.Cloud do
   defp dispatch(["login" | _], opts), do: run_login(opts)
   defp dispatch(["logout" | _], opts), do: run_logout(opts)
   defp dispatch(["status" | _], opts), do: run_status(opts)
+  defp dispatch(["bootstrap" | _], opts), do: run_audit(["bootstrap"], opts)
   defp dispatch(["audit" | rest], opts), do: run_audit(rest, opts)
 
   defp dispatch(["help" | _], _opts),
@@ -196,22 +201,24 @@ defmodule Yoke.CLI.Cloud do
     end
   end
 
-  defp dispatch_audit([], client, opts), do: audit_list(client, opts)
-  defp dispatch_audit(["list"], client, opts), do: audit_list(client, opts)
-  defp dispatch_audit(["run"], client, opts), do: audit_run(client, opts)
-  defp dispatch_audit(["show", id], client, _opts), do: audit_show(client, id)
-  defp dispatch_audit(["plan", id], client, opts), do: audit_plan(client, id, opts)
+  @doc false
+  def dispatch_audit([], client, opts), do: audit_list(client, opts)
+  def dispatch_audit(["list"], client, opts), do: audit_list(client, opts)
+  def dispatch_audit(["run"], client, opts), do: audit_run(client, opts)
+  def dispatch_audit(["bootstrap"], client, opts), do: audit_bootstrap(client, opts)
+  def dispatch_audit(["show", id], client, _opts), do: audit_show(client, id)
+  def dispatch_audit(["plan", id], client, opts), do: audit_plan(client, id, opts)
 
-  defp dispatch_audit(["execute", audit_id, phase_id], client, opts),
+  def dispatch_audit(["execute", audit_id, phase_id], client, opts),
     do: audit_execute(client, audit_id, phase_id, opts)
 
-  defp dispatch_audit(other, _client, _opts) do
+  def dispatch_audit(other, _client, _opts) do
     IO.puts(
       Formatter.format_error("Unknown `yoke cloud audit` arguments: #{Enum.join(other, " ")}")
     )
 
     IO.puts(
-      "Usage: yoke cloud audit [list | run | show <id> | plan <id> | execute <id> <phase_id>]"
+      "Usage: yoke cloud audit [list | run | bootstrap | show <id> | plan <id> | execute <id> <phase_id>]"
     )
 
     2
@@ -238,73 +245,219 @@ defmodule Yoke.CLI.Cloud do
           )
         end)
 
+        cwd = Keyword.get(opts, :cwd, File.cwd!())
+
+        if Enum.any?(audits, &(&1["status"] == "failed")) and
+             local_audit_workflow_missing?(cwd) do
+          IO.puts(
+            Formatter.format_info(
+              "Tip: `#{@audit_workflow_rel_path}` is not present locally. " <>
+                "Run `yoke cloud audit bootstrap` to open a Setup Workflows PR."
+            )
+          )
+        end
+
         0
 
       {:error, reason} ->
-        IO.puts(Formatter.format_error("Could not list audits: #{inspect(reason)}"))
+        IO.puts(Formatter.format_error("Could not list audits: #{format_reason(reason)}"))
         1
     end
   end
 
-  defp audit_run(client, opts) do
-    repo = opts[:repo] || detect_local_repo()
+  defp audit_bootstrap(client, opts) do
+    cwd = Keyword.get(opts, :cwd, File.cwd!())
+    repo = opts[:repo] || detect_local_repo(cwd)
 
     if is_nil(repo) or repo == "" do
       IO.puts(Formatter.format_error("Repository is required. Pass `--repo owner/name`."))
       2
     else
-      payload =
-        case opts[:file] do
-          path when is_binary(path) and path != "" ->
-            case File.read(path) do
-              {:ok, doc} ->
-                facts = Audit.collect(File.cwd!())
+      case DashboardClient.github_bootstrap(client, repo) do
+        {:ok, resp} ->
+          pr_number = resp["pr_number"]
+          pr_url = resp["pr_url"]
+          branch = resp["branch"]
 
-                {:ok,
-                 %{
-                   "mode" => "document",
-                   "repository" => repo,
-                   "branch" => opts[:branch],
-                   "focus" => opts[:focus] || "all",
-                   "instruction" => opts[:instruction],
-                   "document_markdown" => doc,
-                   "facts" => facts,
-                   "trigger_source" => "cli"
-                 }}
-
-              {:error, reason} ->
-                {:error, "Could not read #{path}: #{inspect(reason)}"}
-            end
-
-          _ ->
-            {:ok,
-             %{
-               "mode" => "dispatch",
-               "repository" => repo,
-               "branch" => opts[:branch],
-               "focus" => opts[:focus] || "all",
-               "instruction" => opts[:instruction],
-               "trigger_source" => "cli"
-             }}
-        end
-
-      with {:ok, params} <- payload,
-           {:ok, %{"audit" => audit}} <- DashboardClient.create_project_audit(client, params) do
-        IO.puts(
-          Formatter.format_success(
-            "Audit #{audit["id"]} (#{audit["status"]}) for #{audit["repository"]} — " <>
-              "#{audit["findings_count"]} finding(s)."
+          IO.puts(
+            Formatter.format_success(
+              "Opened Setup Workflows PR ##{pr_number} for #{repo}" <>
+                if(branch, do: " (branch #{branch})", else: "") <>
+                if(pr_url, do: ": #{pr_url}", else: "")
+            )
           )
-        )
 
-        0
-      else
+          IO.puts(
+            Formatter.format_info(
+              "Merge the PR to enable `#{@audit_workflow_rel_path}`, then run `yoke cloud audit run`."
+            )
+          )
+
+          0
+
         {:error, reason} ->
-          IO.puts(Formatter.format_error("Could not start audit: #{inspect(reason)}"))
+          IO.puts(Formatter.format_error("Could not open bootstrap PR: #{format_reason(reason)}"))
           1
       end
     end
   end
+
+  defp audit_run(client, opts) do
+    cwd = Keyword.get(opts, :cwd, File.cwd!())
+    local_repo = detect_local_repo(cwd)
+    repo = opts[:repo] || local_repo
+
+    if is_nil(repo) or repo == "" do
+      IO.puts(Formatter.format_error("Repository is required. Pass `--repo owner/name`."))
+      2
+    else
+      file_mode? = is_binary(opts[:file]) and opts[:file] != ""
+
+      if not file_mode? and repo == local_repo and local_audit_workflow_missing?(cwd) do
+        handle_missing_audit_workflow(client, repo, opts)
+      else
+        do_audit_run(client, repo, cwd, opts)
+      end
+    end
+  end
+
+  defp do_audit_run(client, repo, cwd, opts) do
+    payload =
+      case opts[:file] do
+        path when is_binary(path) and path != "" ->
+          case File.read(path) do
+            {:ok, doc} ->
+              facts = Audit.collect(cwd)
+
+              {:ok,
+               %{
+                 "mode" => "document",
+                 "repository" => repo,
+                 "branch" => opts[:branch],
+                 "focus" => opts[:focus] || "all",
+                 "instruction" => opts[:instruction],
+                 "document_markdown" => doc,
+                 "facts" => facts,
+                 "trigger_source" => "cli"
+               }}
+
+            {:error, reason} ->
+              {:error, "Could not read #{path}: #{inspect(reason)}"}
+          end
+
+        _ ->
+          {:ok,
+           %{
+             "mode" => "dispatch",
+             "repository" => repo,
+             "branch" => opts[:branch],
+             "focus" => opts[:focus] || "all",
+             "instruction" => opts[:instruction],
+             "trigger_source" => "cli"
+           }}
+      end
+
+    with {:ok, params} <- payload,
+         {:ok, %{"audit" => audit}} <- DashboardClient.create_project_audit(client, params) do
+      IO.puts(
+        Formatter.format_success(
+          "Audit #{audit["id"]} (#{audit["status"]}) for #{audit["repository"]} — " <>
+            "#{audit["findings_count"]} finding(s)."
+        )
+      )
+
+      0
+    else
+      {:error, reason} ->
+        if is_nil(opts[:file]) and missing_workflow_error?(reason) do
+          handle_missing_audit_workflow(client, repo, opts)
+        else
+          IO.puts(Formatter.format_error("Could not start audit: #{format_reason(reason)}"))
+          1
+        end
+    end
+  end
+
+  defp handle_missing_audit_workflow(client, repo, opts) do
+    IO.puts(
+      Formatter.format_info("Workflow `#{@audit_workflow_rel_path}` is not installed in #{repo}.")
+    )
+
+    cond do
+      opts[:yes] ->
+        audit_bootstrap(client, Keyword.put(opts, :repo, repo))
+
+      interactive?(opts) ->
+        if confirm_bootstrap?(repo, opts) do
+          audit_bootstrap(client, Keyword.put(opts, :repo, repo))
+        else
+          print_bootstrap_suggestion(repo)
+          1
+        end
+
+      true ->
+        print_bootstrap_suggestion(repo)
+        1
+    end
+  end
+
+  defp print_bootstrap_suggestion(repo) do
+    IO.puts(
+      Formatter.format_info(
+        "Run `yoke cloud audit bootstrap --repo #{repo}` to open a PR installing Yoke Cloud workflows, " <>
+          "or `yoke cloud audit run --file <audit.md>` to upload a local audit document."
+      )
+    )
+  end
+
+  defp confirm_bootstrap?(repo, opts) do
+    prompt = "Open a Setup Workflows PR for #{repo} now? [Y/n] "
+    prompt_fn = Keyword.get(opts, :prompt_fn, &IO.gets/1)
+
+    case prompt_fn.(prompt) do
+      :eof ->
+        false
+
+      {:error, _} ->
+        false
+
+      answer when is_binary(answer) ->
+        normalized = answer |> String.trim() |> String.downcase()
+        normalized in ["", "y", "yes"]
+
+      _ ->
+        false
+    end
+  end
+
+  defp interactive?(opts) do
+    case Keyword.fetch(opts, :interactive?) do
+      {:ok, val} ->
+        val
+
+      :error ->
+        not ((function_exported?(Mix, :env, 0) and Mix.env() == :test) or
+               System.get_env("CI") != nil or
+               Application.get_env(:yoke, :non_interactive, false)) and
+          match?({:ok, _}, :io.columns())
+    end
+  end
+
+  defp local_audit_workflow_missing?(cwd) do
+    not File.exists?(Path.join(cwd, @audit_workflow_rel_path))
+  end
+
+  defp missing_workflow_error?(reason) when is_binary(reason) do
+    down = String.downcase(reason)
+
+    String.contains?(down, "404") or
+      (String.contains?(down, "workflow") and String.contains?(down, "not found"))
+  end
+
+  defp missing_workflow_error?(_), do: false
+
+  defp format_reason(reason) when is_binary(reason), do: reason
+  defp format_reason(reason), do: inspect(reason)
 
   defp audit_show(client, id) do
     case DashboardClient.project_audit(client, id) do
@@ -335,7 +488,7 @@ defmodule Yoke.CLI.Cloud do
         0
 
       {:error, reason} ->
-        IO.puts(Formatter.format_error("Could not fetch audit: #{inspect(reason)}"))
+        IO.puts(Formatter.format_error("Could not fetch audit: #{format_reason(reason)}"))
         1
     end
   end
@@ -358,7 +511,7 @@ defmodule Yoke.CLI.Cloud do
         0
 
       {:error, reason} ->
-        IO.puts(Formatter.format_error("Could not plan phases: #{inspect(reason)}"))
+        IO.puts(Formatter.format_error("Could not plan phases: #{format_reason(reason)}"))
         1
     end
   end
@@ -381,13 +534,13 @@ defmodule Yoke.CLI.Cloud do
         0
 
       {:error, reason} ->
-        IO.puts(Formatter.format_error("Could not execute phase: #{inspect(reason)}"))
+        IO.puts(Formatter.format_error("Could not execute phase: #{format_reason(reason)}"))
         1
     end
   end
 
-  defp detect_local_repo do
-    {repo, _branch} = CloudTUI.GitContext.detect(File.cwd!())
+  defp detect_local_repo(cwd) do
+    {repo, _branch} = CloudTUI.GitContext.detect(cwd)
     repo
   rescue
     _ -> nil
@@ -402,7 +555,8 @@ defmodule Yoke.CLI.Cloud do
       login     Authenticate via browser Device Login
       logout    Revoke and clear saved credentials
       status    Show current authenticated user, org, and plan
-      audit     Manage Cloud Project Audits (list | run | show <id> | plan <id> | execute <id> <phase_id>)
+      bootstrap Open a GitHub PR installing Yoke Cloud workflows (alias for `audit bootstrap`)
+      audit     Manage Cloud Project Audits (list | run | bootstrap | show <id> | plan <id> | execute <id> <phase_id>)
 
     Options:
       -u, --url URL           Yoke Cloud base URL (default: YOKE_CLOUD_ENDPOINT or https://oeditus.com)
@@ -412,6 +566,7 @@ defmodule Yoke.CLI.Cloud do
           --file PATH         Upload a local Audit Markdown document with workspace facts
           --kind KIND         Phase execution kind: workflow_dispatch (default) or issue
           --no-browser        Do not auto-open browser during `yoke cloud login`
+      -y, --yes               Auto-confirm opening a Setup Workflows PR when workflow is missing
       -h, --help              Show this help
     """)
   end
