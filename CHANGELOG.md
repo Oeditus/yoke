@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.0] - 2026-12-27
+
+### Added
+
+- **Yoke Cloud audit workflow bootstrap (`yoke cloud audit bootstrap`)**:
+  - Added `yoke cloud audit bootstrap` (and `yoke cloud bootstrap` alias) in `Yoke.CLI.Cloud` to open a GitHub Setup Workflows PR via Yoke Cloud's bootstrap API.
+  - Updated `yoke cloud audit run` to detect a missing `.github/workflows/yoke-audit.yml` (locally or on a 404 response) and prompt interactively to open the setup PR, auto-open with `-y`/`--yes`, or print a clear suggestion in non-interactive environments instead of hanging.
+
+### Fixed
+
+- **Interrupt watcher race and cross-process monitor timeout**: Serialized `pause/0`, `resume/0`, and `stop/0` transitions through `Agent.get_and_update/2` in `Yoke.CLI.Interrupt` and monitored the watcher in the calling process so cross-process `pause/0` calls receive `:DOWN` immediately instead of waiting out the 500ms timeout.
+- **LineEditor `:sys` helper stall on non-`:group` processes**: `Yoke.CLI.LineEditor.purge_dead_io_requests/1`, `cancel_io_request/2`, and `peek_group_buffer/1` now skip non-`:group` group leaders (such as `:application_master`) and bound `:sys.replace_state/3` to 100ms, preventing 5-second timeouts in supervised processes and CI.
+
 ## [0.39.2] - 2026-12-26
 
 ### Added
