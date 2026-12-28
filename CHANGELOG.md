@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.1] - 2026-12-28
+
+### Added
+
+- **Clean PR review approvals and full conversation context**:
+  - `Yoke.PRReview` now publishes `APPROVE` on clean derived PR reviews (falling back to `COMMENT` when approval is refused) and dismisses prior `CHANGES_REQUESTED` reviews.
+  - Fetches and includes the full chronological PR conversation (including PR author replies and prior reviews) in subsequent review prompts (`Yoke.PRReview`, `Yoke.PRReview.Context`).
+- **GitHub Actions audit workflow**: Added `.github/workflows/yoke-audit.yml` and synced `.github/workflows/yoke-remediate.yml` and `.github/workflows/yoke-review.yml` workflow templates.
+
+### Changed
+
+- **Higher default token budgets and updated pricing**: Raised the default token budget from `400,000` to `20,000,000` in `Yoke.Interaction.Policy`, added a `20,000,000` default local session `token_budget` in `Yoke.Config` and `Yoke.Brain.Session`, and updated the default token price to `100,000,000` tokens per 1 USD (`$0.01/1M`) across `Yoke.Config`, `Yoke.CI.Budget`, and `Yoke.Brain.Session`.
+
 ## [0.40.0] - 2026-12-27
 
 ### Added
