@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.2] - 2026-12-28
+
+### Changed
+
+- **Boot-time Ragex and CI seam gating**: Added `Yoke.Config.CI.with_ragex?/0` and `Yoke.Config.CI.configure_boot_seams/1` (invoked in `Yoke.CLI.Main` before `Application.ensure_all_started(:yoke)`) to disable `:auto_start_ragex` by default in CI, for non-REPL subcommands (`review`, `lint`, `describe`, `run`, `audit`, `rag`, `report`, `cloud`, `update`), and for `--help`/`--doctor`/`--update` unless `YOKE_WITH_RAGEX` explicitly opts in. Exported `YOKE_WITH_RAGEX=true` in `action.yml` when `inputs.with-ragex == 'true'`.
+- **Clean ETS fallback when `dllb-server` is unavailable**: `Yoke.MCP.ServerManager.configure_ragex_store/1` now checks `ensure_dllb_server_binary/0` (also probing `/usr/local/bin/dllb-server`) and falls back to the in-memory `:ets` backend with an info log when `dllb-server` is missing in `:per_project` mode.
+
+### Fixed
+
+- **Headless/CI filesystem watching**: Added `Yoke.MCP.ServerManager.should_watch_filesystem?/0` and passed `:watch` to the Ragex analyzer so filesystem watching is skipped in CI, non-interactive mode, and on Linux systems without `inotifywait`.
+- **GitHub API rate-limit resilience in installers and CI workflows**: Added a web redirect fallback (`/releases/latest` -> `/releases/tag/<version>`) in `scripts/install-dllb.sh` and `scripts/install.sh` when the GitHub REST API returns HTTP 403, passed `GITHUB_TOKEN` to `Install dllb-server` in `.github/workflows/ci.yml` and `.github/workflows/ragex-ci.yml`, and enabled `DLLB_REQUIRED: "1"` in `.github/workflows/ragex-ci.yml` so failed installs fail fast.
+
 ## [0.40.1] - 2026-12-28
 
 ### Added
