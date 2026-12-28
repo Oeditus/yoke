@@ -35,6 +35,7 @@ jobs:
           command: review
           build-from-source: 'true'
           dry-run: 'true'
+          with-ragex: 'true'
           upload: 'false'
           cloud-upload: 'false'
 
@@ -57,7 +58,19 @@ jobs:
           prompt="Run a comprehensive project audit with focus '${AUDIT_FOCUS}'."
           [ -n "$AUDIT_INSTRUCTION" ] && prompt="${prompt} Additional instruction: ${AUDIT_INSTRUCTION}"
 
-          yoke --prompt "$prompt" > "$doc_file" || true
+          # Fail the callback when the agent itself fails. `|| true` here would
+          # discard the exit status, so a crashed run that emitted partial
+          # output would post status "completed" with a truncated document.
+          if ! yoke --prompt "$prompt" > "$doc_file"; then
+            echo "Audit agent run failed."
+            if [ -n "${YOKE_CLOUD_TOKEN:-}" ]; then
+              curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/audits/${AUDIT_ID}/callback" \
+                -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
+                -H "Content-Type: application/json" \
+                -d '{"status":"failed","error_message":"Audit agent run failed"}' || true
+            fi
+            exit 1
+          fi
 
           if [ ! -s "$doc_file" ]; then
             if [ -n "${YOKE_CLOUD_TOKEN:-}" ]; then

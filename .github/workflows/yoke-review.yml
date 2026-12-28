@@ -66,6 +66,7 @@ jobs:
           # Opt into gating once the signal is trusted (docs/CI_PLAN.md §8).
           fail-on: never
           post: 'true'
+          with-ragex: 'true'
           cloud-upload: 'true'
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
