@@ -130,6 +130,29 @@ defmodule Yoke.CI.BudgetEnforcementTest do
     assert {:ok, _} = Session.generate_code_review(pid, "main", "feature")
   end
 
+  test "local sessions default to a 20,000,000 token budget when :budget is omitted", %{
+    repo: repo
+  } do
+    pid = session(repo, [Fixture.choice("<findings>[]</findings>")], [])
+    state = :sys.get_state(pid)
+
+    assert %Budget{
+             max_tokens: 20_000_000,
+             max_tool_calls: nil,
+             max_wall_clock_s: nil,
+             max_cost_usd: nil
+           } =
+             state.budget
+  end
+
+  test "local sessions respect token_budget from workspace config", %{repo: repo} do
+    assert :ok = Yoke.Config.save_config(%{"token_budget" => 0}, repo)
+    pid = session(repo, [Fixture.choice("<findings>[]</findings>")], [])
+
+    assert {:error, reason} = Session.generate_code_review(pid, "main", "feature")
+    assert reason =~ "Token budget exhausted"
+  end
+
   test "the budget survives into the review context", %{repo: repo} do
     pid =
       session(repo, [Fixture.choice("<findings>[]</findings>")], budget: budget(%{tool_calls: 0}))

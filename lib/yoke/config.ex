@@ -60,15 +60,17 @@ defmodule Yoke.Config do
     "api_retry_total_timeout_ms" => 120_000,
     "api_retry_max_backoff_ms" => 8_000,
     "api_retry_identical_failure_limit" => 2,
+    # Default local session token budget (prompt + completion). Exceeding this
+    # limit aborts the turn fail-closed. Set to `null` for unlimited.
+    "token_budget" => 20_000_000,
     # Model pricing, expressed as USD per 1,000,000 tokens, used to compute
     # the estimated session cost shown by the status bar gauge, /cost, and
-    # /stats. Defaults to DeepSeek's published V3 rates (prompt $0.14/1M,
-    # completion $0.28/1M). Override globally in ~/.yoke/config.json (or per
-    # workspace in .yoke/config.json) when you use a different model/provider
-    # (e.g. deepseek-reasoner or an OpenRouter/SiliconFlow route) so the
-    # reported cost reflects your actual per-million price.
-    "price_per_million_prompt_tokens" => 0.14,
-    "price_per_million_completion_tokens" => 0.28,
+    # /stats. Defaults to 100,000,000 tokens per 1 USD ($0.01/1M for both
+    # prompt and completion tokens). Override globally in ~/.yoke/config.json
+    # (or per workspace in .yoke/config.json) when you use a different
+    # model/provider so the reported cost reflects your actual per-million price.
+    "price_per_million_prompt_tokens" => 0.01,
+    "price_per_million_completion_tokens" => 0.01,
     # Maximum number of consecutive tool-calling turns a single agent loop
     # will run before pausing to ask the user whether to continue. Override
     # per-workspace (or globally) by adding "max_tool_depth": <n> to

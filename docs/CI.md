@@ -110,7 +110,7 @@ or written.**
   "max_tool_calls": 120,
   "max_wall_clock_s": 900,
   "max_cost_usd": 2.0,
-  "max_tokens": 400000,
+  "max_tokens": 20000000,
   "max_diff_bytes": 300000
 }
 ```
@@ -388,7 +388,7 @@ the policy document:
 | :--- | :--- | ---: |
 | `max_tool_calls` | Total tool calls in one run | 120 |
 | `max_wall_clock_s` | Wall-clock seconds in one run | 900 |
-| `max_tokens` | Total tokens (prompt + completion) | 400 000 |
+| `max_tokens` | Total tokens (prompt + completion) | 20 000 000 |
 | `max_cost_usd` | Estimated USD spend | 2.00 |
 
 Exceeding any of them aborts the turn with an error naming the ceiling and
@@ -803,9 +803,9 @@ optional and fail-open:
   feedback.
 * **One-click workflow bootstrap** — once the Yoke GitHub App is installed and
   the organisation has an active paid plan or Unlimited Access, Yoke Cloud's
-  **Setup Workflows PR** button opens a PR adding both
-  `.github/workflows/yoke-review.yml` and `.github/workflows/yoke-remediate.yml`
-  pre-configured for your instance.
+  **Setup Workflows PR** button opens a PR adding
+  `.github/workflows/yoke-review.yml`, `.github/workflows/yoke-remediate.yml`,
+  and `.github/workflows/yoke-audit.yml` pre-configured for your instance.
 
 ---
 
@@ -848,9 +848,13 @@ remain non-fatal unless `DLLB_REQUIRED=1` is set.
 
 ### Superseded change requests
 
-A posted review with no actionable findings remains a GitHub `COMMENT`,
-not a formal approval. After posting it successfully, Yoke dismisses its
-older `CHANGES_REQUESTED` reviews from the same GitHub reviewer identity.
+When a review finishes with no actionable findings, Yoke submits a GitHub
+`APPROVE` review (turning any prior `CHANGES_REQUESTED` verdict into
+`APPROVED`) and dismisses older `CHANGES_REQUESTED` reviews from the same
+GitHub reviewer identity. If GitHub refuses formal approval (for example, on
+your own pull request or when GitHub Actions is not permitted to approve pull
+requests), Yoke falls back to a `COMMENT` review and still dismisses its older
+`CHANGES_REQUESTED` reviews.
 This includes a completed, non-empty model response with no structured
 findings payload: Yoke treats that response as zero issues and proceeds
 through the same clean-review posting and dismissal path. Blank responses,

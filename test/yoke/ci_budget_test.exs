@@ -39,7 +39,7 @@ defmodule Yoke.CI.BudgetTest do
 
       assert b.max_tool_calls == 120
       assert b.max_wall_clock_s == 900
-      assert b.max_tokens == 400_000
+      assert b.max_tokens == 20_000_000
       assert b.max_cost_usd == 2.0
     end
 
@@ -92,17 +92,22 @@ defmodule Yoke.CI.BudgetTest do
 
   describe "check/1 — cost" do
     test "passes below the ceiling" do
-      # 1M prompt tokens at $0.14/M is $0.14, well under $1.00. The token
-      # ceiling is lifted so this test observes the cost check specifically.
+      # 1M prompt tokens at $0.01/M (100M tokens per $1 USD) is $0.01, well under $1.00.
+      # The token ceiling is lifted so this test observes the cost check specifically.
       assert :ok = Budget.check(budget(%{prompt_tokens: 1_000_000, max_tokens: nil}))
     end
 
     test "fails at the ceiling" do
-      # 1M completion tokens at $0.28/M is $0.28; 4M is $1.12 > $1.00.
+      # 100M completion tokens at $0.01/M is $1.00; 101M is $1.01 > $1.00.
       assert {:error, reason} =
-               Budget.check(budget(%{completion_tokens: 4_000_000, max_tokens: nil}))
+               Budget.check(budget(%{completion_tokens: 101_000_000, max_tokens: nil}))
 
       assert reason =~ "Cost budget exhausted"
+    end
+
+    test "defaults to 100,000,000 tokens per 1 USD" do
+      b = budget(%{prompt_tokens: 50_000_000, completion_tokens: 50_000_000})
+      assert_in_delta Budget.cost_usd(b), 1.0, 0.0001
     end
 
     test "uses the configured per-million prices" do

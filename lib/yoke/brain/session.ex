@@ -531,10 +531,10 @@ defmodule Yoke.Brain.Session do
       pending_notices: [],
       images: %{},
       compacted_context: nil,
-      # Optional hard run budgets (`docs/CI_PLAN.md` Phase 1.3). `nil` in the
-      # interactive REPL; a `Yoke.CI.Budget` struct in a CI run, where
-      # exceeding any ceiling aborts the turn fail-closed.
-      budget: opts[:budget]
+      # Hard run budgets (`docs/CI_PLAN.md` Phase 1.3). CI runs pass a full
+      # `Yoke.CI.Budget` struct via `opts[:budget]`; local interactive sessions
+      # default to a token budget configured by `token_budget` (20,000,000).
+      budget: resolve_session_budget(opts, cfg)
     }
 
     # Attempt to restore session state if persisted
@@ -1912,6 +1912,20 @@ defmodule Yoke.Brain.Session do
     end
   end
 
+  defp resolve_session_budget(opts, cfg) do
+    if Keyword.has_key?(opts, :budget) do
+      opts[:budget]
+    else
+      case Map.get(cfg, "token_budget", 20_000_000) do
+        limit when is_integer(limit) and limit >= 0 ->
+          %Yoke.CI.Budget{max_tokens: limit}
+
+        _ ->
+          nil
+      end
+    end
+  end
+
   defp check_budget(state) do
     case Map.get(state, :budget) do
       nil -> :ok
@@ -3113,10 +3127,10 @@ defmodule Yoke.Brain.Session do
     config = Map.new(state.provider_options, fn {k, v} -> {to_string(k), v} end)
 
     prompt_per_million =
-      Map.get(config, "price_per_million_prompt_tokens", 0.14) / 1_000_000
+      Map.get(config, "price_per_million_prompt_tokens", 0.01) / 1_000_000
 
     completion_per_million =
-      Map.get(config, "price_per_million_completion_tokens", 0.28) / 1_000_000
+      Map.get(config, "price_per_million_completion_tokens", 0.01) / 1_000_000
 
     prompt_tokens * prompt_per_million + completion_tokens * completion_per_million
   end

@@ -68,7 +68,7 @@ defmodule Yoke.PRReview.IdentityTest do
           if [ "$1" = "--input" ]; then /bin/cp "$2" "$root/posted.json"; break; fi
           shift
         done
-        if /bin/grep -Eq '"event"[[:space:]]*:[[:space:]]*"APPROVE"' "$root/posted.json"; then
+        if [ ! -f "$root/allow-approve" ] && /bin/grep -Eq '"event"[[:space:]]*:[[:space:]]*"APPROVE"' "$root/posted.json"; then
           printf '%s\\n' 'GitHub Actions is not permitted to approve pull requests.' >&2
           exit 1
         fi
@@ -104,6 +104,13 @@ defmodule Yoke.PRReview.IdentityTest do
               exit 1
             fi
             /bin/cat "$root/reviews.json"
+            ;;
+          */comments\\?*)
+            if [ -f "$root/inline-comments.json" ]; then
+              /bin/cat "$root/inline-comments.json"
+            else
+              printf '%s\\n' '[]'
+            fi
             ;;
           *) printf '%s\\n' '[]' ;;
         esac
@@ -146,6 +153,98 @@ defmodule Yoke.PRReview.IdentityTest do
 
     assert File.read!(Path.join(bin, "calls")) =~
              "api -X PUT repos/example/repo/pulls/42/reviews/1/dismissals"
+  end
+
+  test "a clean review approves the PR and dismisses previous change requests when approval is permitted",
+       %{
+         repo: repo,
+         bin: bin,
+         head: head
+       } do
+    File.write!(Path.join(bin, "allow-approve"), "")
+    assert {:ok, context} = Context.resolve("42", repo)
+    File.write!(Path.join(bin, "reviews.json"), Json.encode!([[previous_review(1)]]))
+
+    body = PRReview.build_pr_comment_body([], "", cwd: repo)
+    assert {:ok, %{event: "APPROVE"}} = PRReview.post_context_review(context, [], body)
+    posted = bin |> Path.join("posted.json") |> File.read!() |> Json.decode!()
+    assert posted["event"] == "APPROVE"
+    assert posted["commit_id"] == head
+
+    assert File.read!(Path.join(bin, "calls")) =~
+             "api -X PUT repos/example/repo/pulls/42/reviews/1/dismissals"
+  end
+
+  test "subsequent PR review context includes full conversation with PR author replies", %{
+    repo: repo,
+    bin: bin
+  } do
+    pr_path = Path.join(bin, "pr.json")
+
+    pr_data =
+      pr_path
+      |> File.read!()
+      |> Json.decode!()
+      |> Map.merge(%{
+        "reviews" => [
+          %{
+            "id" => "rev-1",
+            "author" => %{"login" => "yoke-bot"},
+            "state" => "CHANGES_REQUESTED",
+            "body" => "Please guard against nil inputs.",
+            "submittedAt" => "2026-12-28T07:00:00Z"
+          }
+        ],
+        "comments" => [
+          %{
+            "id" => "ic-1",
+            "author" => %{"login" => "author"},
+            "body" => "Good catch, fixed in the latest commit!",
+            "createdAt" => "2026-12-28T07:10:00Z"
+          }
+        ]
+      })
+
+    File.write!(pr_path, Json.encode!(pr_data))
+
+    File.write!(
+      Path.join(bin, "inline-comments.json"),
+      Json.encode!([
+        [
+          %{
+            "id" => 101,
+            "path" => "sample.ex",
+            "line" => 1,
+            "user" => %{"login" => "yoke-bot"},
+            "body" => "Missing nil guard here.",
+            "created_at" => "2026-12-28T07:01:00Z"
+          },
+          %{
+            "id" => 102,
+            "in_reply_to_id" => 101,
+            "path" => "sample.ex",
+            "line" => 1,
+            "user" => %{"login" => "author"},
+            "body" => "Added guard clause on line 1.",
+            "created_at" => "2026-12-28T07:05:00Z"
+          }
+        ]
+      ])
+    )
+
+    assert {:ok, context} = Context.resolve("42", repo)
+    assert length(context.pr_conversation) == 4
+    assert Enum.any?(context.pr_conversation, &(&1.author == "author" and &1.is_pr_author))
+    assert Enum.all?(context.peer_comments, &(not &1.is_pr_author))
+
+    prompt = PRReview.review_prompt(context, context.peer_comments)
+    assert prompt =~ "Prior Pull Request Conversation & Reviews"
+    assert prompt =~ "Please guard against nil inputs."
+    assert prompt =~ "CHANGES_REQUESTED"
+    assert prompt =~ "by @author (PR author)"
+    assert prompt =~ "Added guard clause on line 1."
+    assert prompt =~ "reply to #2"
+    assert prompt =~ "Good catch, fixed in the latest commit!"
   end
 
   test "clean pinned CR verdicts publish when GitHub Actions cannot approve PRs", %{
@@ -234,7 +333,7 @@ defmodule Yoke.PRReview.IdentityTest do
     assert calls =~ "repos/example/repo/pulls/42/reviews"
     refute calls =~ "pr view feature"
     refute calls =~ "pr diff"
-    refute calls =~ "--paginate"
+    refute calls =~ "pulls/42/reviews?per_page=100"
   end
 
   test "a moved PR head blocks posting before any external write", %{repo: repo, bin: bin} do
@@ -492,7 +591,7 @@ defmodule Yoke.PRReview.IdentityTest do
     assert {:error, reason} = PRReview.post_context_review(context, [], body)
     assert reason =~ "GitHub rejected the review"
     calls = File.read!(Path.join(bin, "calls"))
-    refute calls =~ "--paginate"
+    refute calls =~ "pulls/42/reviews?per_page=100"
     refute calls =~ "api -X PUT"
   end
 

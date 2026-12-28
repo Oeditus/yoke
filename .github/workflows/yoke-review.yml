@@ -66,5 +66,8 @@ jobs:
           # Opt into gating once the signal is trusted (docs/CI_PLAN.md §8).
           fail-on: never
           post: 'true'
+          cloud-upload: 'true'
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          YOKE_CLOUD_ENDPOINT: ${{ vars.YOKE_CLOUD_ENDPOINT || 'https://oeditus.com' }}
+          YOKE_CLOUD_TOKEN: ${{ secrets.YOKE_CLOUD_TOKEN }}

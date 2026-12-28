@@ -66,6 +66,7 @@ defmodule Yoke.PRReview.Context do
          pr_author: nil,
          viewer: nil,
          peer_comments: [],
+         pr_conversation: [],
          changed_paths: paths,
          valid_lines: PRReview.parse_diff_right_lines(data.raw_diff)
        })}
@@ -80,11 +81,13 @@ defmodule Yoke.PRReview.Context do
          {:ok, root} <- Git.root_dir(cwd),
          :ok <- fetch_pr_objects(repository, info, root),
          {:ok, context} <- from_branches(info.base_sha, info.head_sha, root) do
-      comments =
-        case PRReview.fetch_peer_comments(number, cwd: root, pr_author: info.author) do
-          {:ok, comments} -> comments
+      conversation =
+        case PRReview.fetch_pr_conversation(number, cwd: root, pr_author: info.author) do
+          {:ok, items} -> items
           _ -> []
         end
+
+      comments = Enum.reject(conversation, &Map.get(&1, :is_pr_author, false))
 
       {:ok,
        %{
@@ -96,7 +99,8 @@ defmodule Yoke.PRReview.Context do
            repository: repository,
            pr_author: info.author,
            viewer: PRReview.current_user(root),
-           peer_comments: comments
+           peer_comments: comments,
+           pr_conversation: conversation
        }}
     end
   rescue
@@ -117,7 +121,7 @@ defmodule Yoke.PRReview.Context do
   @spec review_event(map(), [map()], :approve | :comment) :: review_event()
   def review_event(context, findings, clean_event \\ :comment) do
     if PRReview.actionable_findings(findings) == [] do
-      clean_event
+      if clean_event == :approve and own_pr?(context), do: :comment, else: clean_event
     else
       if own_pr?(context), do: :comment, else: :request_changes
     end

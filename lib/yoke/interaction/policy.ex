@@ -32,7 +32,7 @@ defmodule Yoke.Interaction.Policy do
     "max_tool_calls": 120,
     "max_wall_clock_s": 900,
     "max_cost_usd": 2.0,
-    "max_tokens": 400000
+    "max_tokens": 20000000
   }
   ```
 
@@ -78,7 +78,7 @@ defmodule Yoke.Interaction.Policy do
     "max_tool_calls" => 120,
     "max_wall_clock_s" => 900,
     "max_cost_usd" => 2.0,
-    "max_tokens" => 400_000,
+    "max_tokens" => 20_000_000,
     # Cap on the review diff size in bytes (see `Yoke.Git.max_diff_bytes/1`).
     "max_diff_bytes" => 300_000
   }
@@ -187,7 +187,7 @@ defmodule Yoke.Interaction.Policy do
 
   @doc "Returns the maximum total tokens a single run may consume."
   @spec max_tokens(String.t()) :: non_neg_integer()
-  def max_tokens(cwd \\ "."), do: Map.get(load(cwd), "max_tokens", 400_000)
+  def max_tokens(cwd \\ "."), do: Map.get(load(cwd), "max_tokens", 20_000_000)
 
   # ---------------------------------------------------------------------
   # Internals

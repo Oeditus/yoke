@@ -99,6 +99,7 @@ defmodule Yoke.PRReviewTest do
       assert PRReview.Context.own_pr?(own)
       assert PRReview.Context.review_event(own, [issue]) == :comment
       assert PRReview.Context.review_event(own, [issue], :approve) == :comment
+      assert PRReview.Context.review_event(own, [], :approve) == :comment
       assert PRReview.Context.ownership_notice(own) =~ "your own pull request"
 
       # The verdict itself never depends on the publishing permission.
@@ -115,15 +116,15 @@ defmodule Yoke.PRReviewTest do
       assert PRReview.Context.ownership_notice(foreign) == nil
     end
 
-    test "clean reviews stay comments for every author" do
+    test "clean reviews approve foreign PRs and stay comments on own PRs" do
       endorsement = review_finding(%{kind: "endorsement", title: "Clean design"})
 
-      for author <- ["author", "someone-else"] do
+      for {author, expected_approve} <- [{"author", :comment}, {"someone-else", :approve}] do
         context = own_pr_context(author)
 
         for findings <- [[], [endorsement]] do
           assert PRReview.Context.review_event(context, findings) == :comment
-          assert PRReview.Context.review_event(context, findings, :approve) == :approve
+          assert PRReview.Context.review_event(context, findings, :approve) == expected_approve
         end
       end
     end
@@ -775,6 +776,52 @@ defmodule Yoke.PRReviewTest do
     test "format_peer_comments_for_prompt/1 returns empty string when peer comments are empty" do
       assert PRReview.format_peer_comments_for_prompt([]) == ""
       assert PRReview.format_peer_comments_for_prompt(nil) == ""
+    end
+
+    test "format_pr_conversation_for_prompt/1 formats full chronological conversation with replies" do
+      conversation = [
+        %{
+          id: 10,
+          in_reply_to_id: nil,
+          type: :review,
+          file: nil,
+          line: nil,
+          author: "yoke-bot",
+          is_pr_author: false,
+          state: "CHANGES_REQUESTED",
+          body: "Please handle empty input."
+        },
+        %{
+          id: 11,
+          in_reply_to_id: nil,
+          type: :inline,
+          file: "lib/foo.ex",
+          line: 12,
+          author: "yoke-bot",
+          is_pr_author: false,
+          state: nil,
+          body: "This can raise on nil."
+        },
+        %{
+          id: 12,
+          in_reply_to_id: 11,
+          type: :inline,
+          file: "lib/foo.ex",
+          line: 12,
+          author: "dev",
+          is_pr_author: true,
+          state: nil,
+          body: "Fixed by adding pattern match."
+        }
+      ]
+
+      section = PRReview.format_pr_conversation_for_prompt(conversation)
+      assert section =~ "Prior Pull Request Conversation & Reviews"
+      assert section =~ "[Review (CHANGES_REQUESTED) on General / PR Summary by @yoke-bot]"
+      assert section =~ "[Inline on `lib/foo.ex:12` by @dev (PR author) (reply to #2)]"
+      assert section =~ "Fixed by adding pattern match."
+      assert PRReview.format_pr_conversation_for_prompt([]) == ""
+      assert PRReview.format_pr_conversation_for_prompt(nil) == ""
     end
 
     test "silently drops finding matching inline comment on exact same line with shared code tokens" do

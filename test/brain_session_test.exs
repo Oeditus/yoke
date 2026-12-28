@@ -329,7 +329,7 @@ defmodule Yoke.BrainSessionTest do
     File.rm_rf!(tmp_dir)
   end
 
-  test "estimated cost falls back to DeepSeek V3 rates when pricing is unset" do
+  test "estimated cost falls back to default rate (100M tokens per 1 USD) when pricing is unset" do
     tmp_dir =
       Path.join(
         System.tmp_dir!(),
@@ -348,7 +348,7 @@ defmodule Yoke.BrainSessionTest do
     token_stats = Session.get_token_stats(pid)
 
     expected =
-      (0.14 * token_stats.tracked_prompt_tokens + 0.28 * token_stats.tracked_completion_tokens) /
+      (0.01 * token_stats.tracked_prompt_tokens + 0.01 * token_stats.tracked_completion_tokens) /
         1_000_000
 
     assert_in_delta token_stats.estimated_cost_usd, expected, 0.000001

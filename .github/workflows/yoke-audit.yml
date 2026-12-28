@@ -1,0 +1,85 @@
+name: Yoke Project Audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      audit_id:
+        description: 'Yoke Cloud Project Audit UUID'
+        required: true
+        type: string
+      focus:
+        description: 'Audit focus (all, code, ux)'
+        required: false
+        default: 'all'
+        type: string
+      instruction:
+        description: 'Optional user instruction for the audit'
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  audit:
+    name: Run Yoke project audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Yoke
+        uses: ./
+        with:
+          command: review
+          build-from-source: 'true'
+          dry-run: 'true'
+          upload: 'false'
+          cloud-upload: 'false'
+
+      - name: Collect audit facts and generate audit document
+        shell: bash
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          YOKE_CLOUD_ENDPOINT: ${{ vars.YOKE_CLOUD_ENDPOINT || 'https://oeditus.com' }}
+          YOKE_CLOUD_TOKEN: ${{ secrets.YOKE_CLOUD_TOKEN }}
+          AUDIT_ID: ${{ inputs.audit_id }}
+          AUDIT_FOCUS: ${{ inputs.focus }}
+          AUDIT_INSTRUCTION: ${{ inputs.instruction }}
+        run: |
+          set -euo pipefail
+          facts_file="$(mktemp)"
+          doc_file="$(mktemp)"
+
+          yoke audit --project --format json > "$facts_file" || echo '{}' > "$facts_file"
+
+          prompt="Run a comprehensive project audit with focus '${AUDIT_FOCUS}'."
+          [ -n "$AUDIT_INSTRUCTION" ] && prompt="${prompt} Additional instruction: ${AUDIT_INSTRUCTION}"
+
+          yoke --prompt "$prompt" > "$doc_file" || true
+
+          if [ ! -s "$doc_file" ]; then
+            if [ -n "${YOKE_CLOUD_TOKEN:-}" ]; then
+              curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/audits/${AUDIT_ID}/callback" \
+                -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
+                -H "Content-Type: application/json" \
+                -d '{"status":"failed","error_message":"Audit workflow produced an empty document"}' || true
+            fi
+            exit 1
+          fi
+
+          # `--fail-with-body`: without it curl exits 0 on HTTP 4xx/5xx, so a
+          # rejected callback would report a successful audit.
+          if [ -n "${YOKE_CLOUD_TOKEN:-}" ]; then
+            curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/audits/${AUDIT_ID}/callback" \
+              -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "$(jq -n \
+                --arg status "completed" \
+                --arg branch "${GITHUB_REF_NAME:-main}" \
+                --arg commit_sha "${GITHUB_SHA:-}" \
+                --rawfile doc "$doc_file" \
+                --slurpfile facts "$facts_file" \
+                '{status: $status, branch: $branch, commit_sha: $commit_sha, document_markdown: $doc, facts: ($facts[0] // {})}')"
+          fi

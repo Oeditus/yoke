@@ -17,6 +17,16 @@ defmodule Yoke.PRReview do
   def review_prompt(context, peer_comments \\ [], opts \\ []) do
     plugin_section = elixir_plugins_section(context, opts) <> cure_plugins_section(context, opts)
 
+    pr_conversation =
+      Keyword.get(opts, :pr_conversation) || Map.get(context, :pr_conversation, [])
+
+    conversation_section =
+      if is_list(pr_conversation) and pr_conversation != [] do
+        format_pr_conversation_for_prompt(pr_conversation)
+      else
+        format_peer_comments_for_prompt(peer_comments)
+      end
+
     """
     Review the committed diff below. Base: #{context.base} (#{context.base_sha}).
     Head: #{context.head} (#{context.head_sha}). Merge base: #{context.merge_base}.
@@ -39,7 +49,7 @@ defmodule Yoke.PRReview do
     <review_diff>
     #{context.raw_diff}
     </review_diff>
-    #{plugin_section}#{format_peer_comments_for_prompt(peer_comments)}
+    #{plugin_section}#{conversation_section}
     #{prompt_instructions(cwd: context.cwd)}
     ### Current Project Guidance
     #{Yoke.Config.discover_project_rules(context.cwd)}
@@ -153,10 +163,33 @@ defmodule Yoke.PRReview do
         |> Map.put("commit_id", context.head_sha)
         |> record_downgrade(requested_event)
 
-      with {:ok, result} <- post_atomic_review(context.pr_number, payload, context.cwd),
-           :ok <- maybe_dismiss_change_requests(context, findings, payload, result) do
+      with {:ok, result, final_payload} <-
+             post_derived_or_explicit_review(context, payload, event),
+           :ok <- maybe_dismiss_change_requests(context, findings, final_payload, result) do
         {:ok, result}
       end
+    end
+  end
+
+  defp post_derived_or_explicit_review(context, payload, event) do
+    case post_atomic_review(context.pr_number, payload, context.cwd) do
+      {:ok, result} ->
+        {:ok, result, payload}
+
+      {:error, err} when event == :derived ->
+        if payload["event"] == "APPROVE" and approval_rejection?(err) do
+          fallback_payload = Map.put(payload, "event", "COMMENT")
+
+          case post_atomic_review(context.pr_number, fallback_payload, context.cwd) do
+            {:ok, result} -> {:ok, result, fallback_payload}
+            {:error, _} = error -> error
+          end
+        else
+          {:error, err}
+        end
+
+      {:error, _} = error ->
+        error
     end
   end
 
@@ -165,10 +198,13 @@ defmodule Yoke.PRReview do
 
   defp requested_review_event(_findings, event), do: normalize_review_event(event)
 
-  # A change request on a PR authored by the reviewing account is rejected by
-  # GitHub, so the author-relative event is resolved from the pinned context.
+  # A change request or approval on a PR authored by the reviewing account is
+  # rejected by GitHub, so the author-relative event is resolved from the pinned
+  # context. When all green, prefer APPROVE so any earlier CHANGES_REQUESTED is
+  # turned into Approved; if GitHub refuses approval permissions, the derived
+  # path falls back to COMMENT and dismisses earlier change requests.
   defp published_review_event(context, findings, :derived),
-    do: Yoke.PRReview.Context.review_event(context, findings)
+    do: Yoke.PRReview.Context.review_event(context, findings, :approve)
 
   defp published_review_event(context, findings, event) do
     case normalize_review_event(event) do
@@ -187,7 +223,7 @@ defmodule Yoke.PRReview do
   # earlier one. The guard lives in `ReviewDismissal`; this keeps the call site
   # honest about reaching it.
   defp maybe_dismiss_change_requests(context, findings, payload, result) do
-    if payload["event"] == "COMMENT" and
+    if payload["event"] in ["COMMENT", "APPROVE"] and
          (actionable_findings(findings) == [] or downgraded?(payload)) do
       ReviewDismissal.dismiss(context, result)
     else
@@ -1038,6 +1074,21 @@ defmodule Yoke.PRReview do
   def ownership_rejection?(_message), do: false
 
   @doc """
+  Returns true when GitHub refused an APPROVE review because the token or
+  reviewing account is not permitted to approve pull requests.
+  """
+  def approval_rejection?(message) when is_binary(message) do
+    down = String.downcase(message)
+
+    ownership_rejection?(down) or
+      String.contains?(down, "not permitted to approve pull requests") or
+      String.contains?(down, "can not approve") or
+      String.contains?(down, "cannot approve")
+  end
+
+  def approval_rejection?(_message), do: false
+
+  @doc """
   Returns the login of the authenticated GitHub account, or `nil` when it cannot
   be determined. Installation tokens do not support this endpoint, so a failure is
   never fatal; callers must treat `nil` as an unknown identity.
@@ -1122,11 +1173,13 @@ defmodule Yoke.PRReview do
   end
 
   @doc """
-  Fetches all peer review comments (inline review comments, review summaries, and conversation comments)
-  on the GitHub Pull Request page, excluding comments made by the PR author.
-  Returns `{:ok, comments_list}` on success or `{:error, reason}` on failure.
+  Fetches the full conversation history on the GitHub Pull Request page:
+  inline review comments (including reply threads), review summaries (with state),
+  and general conversation comments — from ALL participants including previous
+  Robby Ott reviews, peer reviewers, and PR author replies.
+  Returns `{:ok, conversation_list}` sorted chronologically, or `{:error, reason}`.
   """
-  def fetch_peer_comments(target_or_pr_num, opts \\ []) do
+  def fetch_pr_conversation(target_or_pr_num, opts \\ []) do
     cwd = Keyword.get(opts, :cwd, ".")
     explicit_author = Keyword.get(opts, :pr_author)
 
@@ -1138,18 +1191,27 @@ defmodule Yoke.PRReview do
       inline_comments = fetch_inline_review_comments(repo_name, pr_num, cwd)
       pr_view_comments = fetch_pr_view_comments(pr_num, cwd)
 
-      all_comments = inline_comments ++ pr_view_comments
-
-      peer_comments =
-        all_comments
-        |> Enum.reject(fn c ->
-          pr_author?(c, pr_author) or String.trim(c.body) == ""
-        end)
+      conversation =
+        (inline_comments ++ pr_view_comments)
+        |> Enum.reject(fn c -> String.trim(c.body) == "" end)
+        |> Enum.map(fn c -> Map.put(c, :is_pr_author, pr_author?(c, pr_author)) end)
         |> deduplicate_comments()
+        |> Enum.sort_by(&conversation_sort_key/1)
 
-      {:ok, peer_comments}
+      {:ok, conversation}
     else
       {:error, err} -> {:error, err}
+    end
+  end
+
+  @doc """
+  Fetches all peer review comments (inline review comments, review summaries, and conversation comments)
+  on the GitHub Pull Request page, excluding comments made by the PR author.
+  Returns `{:ok, comments_list}` on success or `{:error, reason}` on failure.
+  """
+  def fetch_peer_comments(target_or_pr_num, opts \\ []) do
+    with {:ok, conversation} <- fetch_pr_conversation(target_or_pr_num, opts) do
+      {:ok, Enum.reject(conversation, &Map.get(&1, :is_pr_author, false))}
     end
   end
 
@@ -1162,14 +1224,24 @@ defmodule Yoke.PRReview do
   end
 
   defp fetch_inline_review_comments(repo_name, pr_num, cwd) do
-    case System.cmd("gh", ["api", "repos/#{repo_name}/pulls/#{pr_num}/comments?per_page=100"],
+    case System.cmd(
+           "gh",
+           [
+             "api",
+             "repos/#{repo_name}/pulls/#{pr_num}/comments?per_page=100",
+             "--paginate",
+             "--slurp"
+           ],
            cd: cwd,
            stderr_to_stdout: true
          ) do
       {out, 0} ->
         case Json.decode(out) do
           {:ok, list} when is_list(list) ->
-            Enum.map(list, fn item ->
+            list
+            |> unwrap_json_pages()
+            |> Enum.filter(&is_map/1)
+            |> Enum.map(fn item ->
               line =
                 Map.get(item, "line") ||
                   Map.get(item, "original_line") ||
@@ -1184,12 +1256,16 @@ defmodule Yoke.PRReview do
                 end
 
               %{
+                id: Map.get(item, "id"),
+                in_reply_to_id: Map.get(item, "in_reply_to_id"),
                 type: :inline,
                 file: Map.get(item, "path"),
                 line: line_int,
                 author: get_in(item, ["user", "login"]) || "unknown",
                 body: Map.get(item, "body") || "",
-                diff_hunk: Map.get(item, "diff_hunk")
+                diff_hunk: Map.get(item, "diff_hunk"),
+                state: nil,
+                created_at: Map.get(item, "created_at")
               }
             end)
 
@@ -1200,6 +1276,10 @@ defmodule Yoke.PRReview do
       _ ->
         []
     end
+  end
+
+  defp unwrap_json_pages(list) when is_list(list) do
+    if Enum.all?(list, &is_list/1), do: Enum.concat(list), else: list
   end
 
   defp fetch_pr_view_comments(pr_num, cwd) do
@@ -1216,24 +1296,32 @@ defmodule Yoke.PRReview do
             reviews =
               Enum.map(raw_reviews, fn r ->
                 %{
+                  id: Map.get(r, "id"),
+                  in_reply_to_id: nil,
                   type: :review,
                   file: nil,
                   line: nil,
                   author: get_in(r, ["author", "login"]) || "unknown",
                   body: Map.get(r, "body") || "",
-                  diff_hunk: nil
+                  diff_hunk: nil,
+                  state: Map.get(r, "state"),
+                  created_at: Map.get(r, "submittedAt") || Map.get(r, "createdAt")
                 }
               end)
 
             comments =
               Enum.map(raw_comments, fn c ->
                 %{
+                  id: Map.get(c, "id"),
+                  in_reply_to_id: nil,
                   type: :issue,
                   file: nil,
                   line: nil,
                   author: get_in(c, ["author", "login"]) || "unknown",
                   body: Map.get(c, "body") || "",
-                  diff_hunk: nil
+                  diff_hunk: nil,
+                  state: nil,
+                  created_at: Map.get(c, "createdAt")
                 }
               end)
 
@@ -1248,6 +1336,11 @@ defmodule Yoke.PRReview do
     end
   end
 
+  defp conversation_sort_key(comment) do
+    created_at = Map.get(comment, :created_at)
+    {if(is_binary(created_at) and created_at != "", do: 0, else: 1), created_at || ""}
+  end
+
   defp pr_author?(_comment, nil), do: false
 
   defp pr_author?(comment, pr_author) when is_binary(pr_author) do
@@ -1260,6 +1353,97 @@ defmodule Yoke.PRReview do
       {c.author, c.file, c.line, String.trim(c.body)}
     end)
   end
+
+  @doc """
+  Formats the full PR conversation (previous reviews, peer comments, and PR
+  author replies) for inclusion in the code review LLM prompt so subsequent
+  reviews take the entire conversation into consideration.
+  """
+  def format_pr_conversation_for_prompt(conversation) when is_list(conversation) do
+    meaningful =
+      conversation
+      |> Enum.reject(&(String.trim(to_string(Map.get(&1, :body, ""))) == ""))
+
+    if meaningful == [] do
+      ""
+    else
+      id_to_index =
+        meaningful
+        |> Enum.with_index(1)
+        |> Enum.reduce(%{}, fn {c, idx}, acc ->
+          case Map.get(c, :id) do
+            nil -> acc
+            id -> Map.put(acc, id, idx)
+          end
+        end)
+
+      formatted =
+        meaningful
+        |> Enum.with_index(1)
+        |> Enum.map_join("\n\n", fn {c, idx} ->
+          loc =
+            cond do
+              c[:file] && c[:line] -> "`#{c[:file]}:#{c[:line]}`"
+              c[:file] -> "`#{c[:file]}`"
+              true -> "General / PR Summary"
+            end
+
+          author_label =
+            case c[:author] do
+              a when is_binary(a) and a != "" and a != "unknown" ->
+                role = if Map.get(c, :is_pr_author, false), do: " (PR author)", else: ""
+                " by @#{a}#{role}"
+
+              _ ->
+                ""
+            end
+
+          state_label =
+            case Map.get(c, :state) do
+              s when is_binary(s) and s != "" -> " (#{s})"
+              _ -> ""
+            end
+
+          reply_label =
+            case Map.get(c, :in_reply_to_id) do
+              nil ->
+                ""
+
+              parent_id ->
+                case Map.get(id_to_index, parent_id) do
+                  nil -> " (reply)"
+                  parent_idx -> " (reply to ##{parent_idx})"
+                end
+            end
+
+          type_label =
+            c
+            |> Map.get(:type, :comment)
+            |> Atom.to_string()
+            |> String.capitalize()
+
+          """
+          #{idx}. [#{type_label}#{state_label} on #{loc}#{author_label}#{reply_label}]
+             #{indent_text(c.body, 3)}
+          """
+        end)
+
+      """
+
+      ### 6.1 Prior Pull Request Conversation & Reviews
+      The following is the full conversation and review history that has already occurred on this PR (including earlier reviews from Robby Ott, other reviewers, and replies from the PR author).
+      CRITICAL REQUIREMENTS:
+      1. Take the ENTIRE conversation into consideration before reporting findings.
+      2. Verify whether previously requested changes have been addressed in the current diff.
+      3. Respect explanations, intentional design decisions, and clarifications already provided by the PR author or reviewers — do NOT re-litigate resolved points or duplicate issues already raised by other reviewers.
+      4. Only report unresolved regressions or genuinely new issues introduced in the current diff.
+
+      #{formatted}
+      """
+    end
+  end
+
+  def format_pr_conversation_for_prompt(_), do: ""
 
   @doc """
   Formats peer comments for inclusion in the code review LLM prompt so the model

@@ -57,10 +57,9 @@ jobs:
       - name: Install Yoke
         uses: ./
         with:
-          command: lint
+          command: review
           build-from-source: 'true'
-          fail-on: never
-          post: 'false'
+          dry-run: 'true'
           upload: 'false'
           cloud-upload: 'false'
 
@@ -80,19 +79,33 @@ jobs:
         run: |
           set -euo pipefail
           branch="yoke/ai-fix-${REMEDIATION_ID:0:8}"
-          git checkout -b "$branch"
+          # `-B` (not `-b`): a retry of the same remediation re-uses its branch
+          # instead of failing with "a branch named ... already exists".
+          git checkout -B "$branch"
 
           prompt="Fix the following recurring code review finding in ${TARGET_FILE:-the repository}"
           [ -n "$TARGET_LINE" ] && prompt="${prompt} (around line ${TARGET_LINE})"
           prompt="${prompt}: ${FINDING_TITLE}."
           [ -n "$INSTRUCTIONS" ] && prompt="${prompt} Additional instructions: ${INSTRUCTIONS}"
 
-          yoke --prompt "$prompt" || true
+          # Fail the callback when the agent itself fails. `|| true` here would
+          # discard the exit status, so a crashed run that happened to leave a
+          # half-written file would still commit and open a PR.
+          if ! yoke --prompt "$prompt"; then
+            echo "Remediation agent run failed."
+            if [ -n "${YOKE_CLOUD_TOKEN:-}" ]; then
+              curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
+                -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
+                -H "Content-Type: application/json" \
+                -d '{"status":"failed","error_message":"Remediation agent run failed"}' || true
+            fi
+            exit 1
+          fi
 
           if [ -z "$(git status --porcelain)" ]; then
             echo "No changes produced by remediation run."
             if [ -n "${YOKE_CLOUD_TOKEN:-}" ]; then
-              curl -sS -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
+              curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
                 -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
                 -H "Content-Type: application/json" \
                 -d '{"status":"failed","error_message":"Remediation workflow produced no file changes"}' || true
@@ -104,15 +117,33 @@ jobs:
           git config user.email "yoke-bot[bot]@users.noreply.github.com"
           git add -A
           git commit -m "fix: ${FINDING_TITLE}"
-          git push -u origin "$branch"
+          # `--force-with-lease`: a retry pushes over its own branch instead of
+          # being rejected as non-fast-forward. Pin the expectation to the remote
+          # SHA so the lease does not depend on the clone's fetch refspec.
+          remote_sha="$(git ls-remote origin "refs/heads/${branch}" | cut -f1)"
+          if [ -n "$remote_sha" ]; then
+            git push --force-with-lease="refs/heads/${branch}:${remote_sha}" -u origin "$branch"
+          else
+            git push -u origin "$branch"
+          fi
 
-          pr_url="$(gh pr create \
-            --title "fix: ${FINDING_TITLE}" \
-            --body "$(printf 'Automated remediation dispatched from **Yoke Cloud**.\n\n- File: `%s`\n- Finding: %s\n\n<!-- yoke-remediation-id: %s -->' "$TARGET_FILE" "$FINDING_TITLE" "$REMEDIATION_ID")")"
+          # `gh pr create` is not idempotent: on a retry the branch is reused
+          # and the create fails with "a pull request for branch ... already
+          # exists", aborting before the callback. Reuse the existing PR instead
+          # (`--state all` because `gh pr list` defaults to `open`).
+          pr_url="$(gh pr list --head "$branch" --state all --json url --jq '.[0].url // ""' 2>/dev/null || true)"
+          if [ -z "$pr_url" ]; then
+            pr_url="$(gh pr create \
+              --title "fix: ${FINDING_TITLE}" \
+              --body "$(printf 'Automated remediation dispatched from **Yoke Cloud**.\n\n- File: `%s`\n- Finding: %s\n\n<!-- yoke-remediation-id: %s -->' "$TARGET_FILE" "$FINDING_TITLE" "$REMEDIATION_ID")" 2>/dev/null \
+              || gh pr list --head "$branch" --state all --json url --jq '.[0].url // ""')"
+          fi
           pr_number="$(echo "$pr_url" | grep -oE '[0-9]+$' || true)"
 
+          # `--fail-with-body`: the success callback is the only signal Yoke Cloud
+          # gets that a PR was opened — an HTTP 4xx/5xx must not be silent.
           if [ -n "${YOKE_CLOUD_TOKEN:-}" ]; then
-            curl -sS -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
+            curl -sS --fail-with-body -X POST "${YOKE_CLOUD_ENDPOINT}/v1/remediations/${REMEDIATION_ID}/callback" \
               -H "Authorization: Bearer ${YOKE_CLOUD_TOKEN}" \
               -H "Content-Type: application/json" \
               -d "$(jq -n \
@@ -120,5 +151,5 @@ jobs:
                 --arg pr_url "$pr_url" \
                 --arg head_branch "$branch" \
                 --arg pr_number "$pr_number" \
-                '{status: $status, pr_url: $pr_url, head_branch: $head_branch, pr_number: ($pr_number | tonumber?)}')" || true
+                '{status: $status, pr_url: $pr_url, head_branch: $head_branch, pr_number: ($pr_number | tonumber?)}')"
           fi

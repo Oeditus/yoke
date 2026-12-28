@@ -9,10 +9,21 @@ defmodule Yoke.ConfigTest do
     assert Map.has_key?(config, "model")
   end
 
-  test "defaults per-million-token prices to DeepSeek V3 rates" do
-    config = Config.load_config()
-    assert config["price_per_million_prompt_tokens"] == 0.14
-    assert config["price_per_million_completion_tokens"] == 0.28
+  test "defaults per-million-token prices to 100,000,000 tokens per 1 USD ($0.01/1M)" do
+    assert Config.default_config_value("price_per_million_prompt_tokens") == 0.01
+    assert Config.default_config_value("price_per_million_completion_tokens") == 0.01
+  end
+
+  test "defaults local token_budget to 20,000,000 and allows workspace override" do
+    assert Config.default_config_value("token_budget") == 20_000_000
+
+    tmp_dir =
+      Path.join(System.tmp_dir!(), "config_budget_test_#{System.unique_integer([:positive])}")
+
+    File.mkdir_p!(tmp_dir)
+    assert :ok = Config.save_config(%{"token_budget" => 5_000_000}, tmp_dir)
+    assert Config.load_config(tmp_dir)["token_budget"] == 5_000_000
+    File.rm_rf!(tmp_dir)
   end
 
   test "allows overriding per-million-token prices in config" do

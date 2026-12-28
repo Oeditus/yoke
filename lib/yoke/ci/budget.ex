@@ -31,15 +31,16 @@ defmodule Yoke.CI.Budget do
 
   Cost uses the same per-million-token prices the status bar and `/cost` use
   (`price_per_million_prompt_tokens` / `price_per_million_completion_tokens`),
-  defaulting to DeepSeek's published V3 rates, so a CI run and an interactive
-  session never disagree about what a review cost.
+  defaulting to 100,000,000 tokens per 1 USD ($0.01/1M), so a CI run and an
+  interactive session never disagree about what a review cost.
   """
 
   alias Yoke.Interaction.Policy
 
-  @default_prompt_price 0.14
-  @default_completion_price 0.28
+  @default_prompt_price 0.01
+  @default_completion_price 0.01
 
+  @derive JSON.Encoder
   defstruct [
     # Configured ceilings. `nil` means "unlimited" for that dimension.
     :max_tool_calls,

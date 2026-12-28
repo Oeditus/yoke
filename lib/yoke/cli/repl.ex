@@ -1986,12 +1986,16 @@ defmodule Yoke.CLI.Repl do
     request. Omit it (or set `null`) to let the provider apply its own default;
     tune it per model/provider (e.g. `deepseek-reasoner`) as needed.
 
+    Set the local session token budget (default: `20000000`, or `null` for
+    unlimited) by adding `"token_budget": <n>` to `~/.yoke/config.json` or
+    `.yoke/config.json`.
+
     Set the model's per-million-token prices (used for the status bar cost
     gauge, `/cost`, and `/stats`) by adding `"price_per_million_prompt_tokens": <n>`
     and `"price_per_million_completion_tokens": <n>` to `~/.yoke/config.json`
-    (USD per 1M tokens; defaults: prompt 0.14, completion 0.28). Set them
-    globally when you use a model/provider other than DeepSeek V3 so the
-    reported cost reflects your actual rate.
+    (USD per 1M tokens; defaults: prompt 0.01, completion 0.01 — i.e. 100,000,000
+    tokens per $1 USD). Set them globally when you use a model/provider with
+    different rates so the reported cost reflects your actual rate.
 
     Override how many consecutive tool-calling turns a single agent loop
     runs before pausing to ask whether to continue by adding
@@ -3485,7 +3489,7 @@ defmodule Yoke.CLI.Repl do
           "#{sidenote_count} general note(s)"
       end
 
-    event = Yoke.PRReview.Context.review_event(ctx, accepted_findings)
+    event = Yoke.PRReview.Context.review_event(ctx, accepted_findings, :approve)
     verdict = Yoke.PRReview.review_verdict(accepted_findings)
     ownership_notice = Yoke.PRReview.Context.ownership_notice(ctx)
     review_label = if event == :comment, do: "#{verdict} (comment only)", else: verdict
@@ -3509,7 +3513,13 @@ defmodule Yoke.CLI.Repl do
       end
 
     if selected_post == submit_option do
-      case Yoke.PRReview.post_context_review(ctx, accepted_findings, pr_body, event, review_opts) do
+      case Yoke.PRReview.post_context_review(
+             ctx,
+             accepted_findings,
+             pr_body,
+             :derived,
+             review_opts
+           ) do
         {:ok, pr_info} ->
           outcome =
             case pr_info do
