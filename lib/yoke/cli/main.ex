@@ -67,6 +67,7 @@ defmodule Yoke.CLI.Main do
 
     configure_ragex_ai()
     configure_exla()
+    Yoke.Config.CI.configure_boot_seams(args)
 
     # Ensure application dependencies are started
     Application.ensure_all_started(:yoke)

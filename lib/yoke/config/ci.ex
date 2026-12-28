@@ -146,6 +146,91 @@ defmodule Yoke.Config.CI do
   end
 
   @doc """
+  Returns whether `YOKE_WITH_RAGEX` explicitly enabled or disabled Ragex.
+
+  Returns `:enabled`, `:disabled`, or `:unset`.
+  """
+  @spec with_ragex?() :: :enabled | :disabled | :unset
+  def with_ragex? do
+    case System.get_env("YOKE_WITH_RAGEX") do
+      nil ->
+        :unset
+
+      "" ->
+        :unset
+
+      val ->
+        case String.downcase(String.trim(val)) do
+          v when v in ["1", "true", "yes"] -> :enabled
+          v when v in ["0", "false", "no"] -> :disabled
+          _ -> :unset
+        end
+    end
+  end
+
+  # Subcommands that run headlessly / non-interactively and must not eagerly
+  # boot Ragex unless `YOKE_WITH_RAGEX` explicitly opts in.
+  @non_repl_subcommands ~w(review lint describe run audit rag report cloud update)
+
+  @doc """
+  Configures boot-time seams **before** `Application.ensure_all_started(:yoke)`.
+
+  `Yoke.MCP.ServerManager.init/1` checks `:auto_start_ragex` as soon as the
+  supervision tree boots. Installing headless seams only inside subcommand
+  handlers is too late: by then `ServerManager` has already queued
+  `:auto_start_ragex`, spawning `dllb-server` and `Ragex.Watcher` even on
+  `yoke review --dry-run` or when `with-ragex: 'false'`.
+
+  Rules:
+
+    * `YOKE_WITH_RAGEX=true|1|yes` → `:auto_start_ragex` = `true`
+    * `YOKE_WITH_RAGEX=false|0|no` → `:auto_start_ragex` = `false`
+    * Unset in CI (`ci?()`), for any non-REPL subcommand, or for
+      `--help`/`--doctor`/`--update` → `:auto_start_ragex` = `false`
+    * Unset in an interactive local session → leaves `:auto_start_ragex`
+      unchanged (default `true` in dev/prod, `false` in test)
+
+  In CI, also installs `:interaction`, `:non_interactive`, and `:output_mode`
+  so one-shot invocations like `yoke --prompt ...` never block waiting for a
+  TTY. Always resolves `dllb-server` via `install_dllb_binary/0`.
+  """
+  @spec configure_boot_seams([String.t()]) :: :ok
+  def configure_boot_seams(args \\ []) do
+    install_dllb_binary()
+
+    if ci?() do
+      Application.put_env(:yoke, :interaction, Yoke.Interaction.Policy)
+      Application.put_env(:yoke, :non_interactive, true)
+      Application.put_env(:yoke, :output_mode, :plain)
+    end
+
+    case with_ragex?() do
+      :enabled ->
+        Application.put_env(:yoke, :auto_start_ragex, true)
+
+      :disabled ->
+        Application.put_env(:yoke, :auto_start_ragex, false)
+
+      :unset ->
+        if ci?() or non_repl_invocation?(args) do
+          Application.put_env(:yoke, :auto_start_ragex, false)
+        end
+    end
+
+    :ok
+  end
+
+  defp non_repl_invocation?(args) when is_list(args) do
+    Enum.any?(args, &(&1 in ["-h", "--help", "-d", "--doctor", "-u", "--update"])) or
+      case Enum.drop_while(args, &String.starts_with?(&1, "-")) do
+        [cmd | _] -> cmd in @non_repl_subcommands
+        [] -> false
+      end
+  end
+
+  defp non_repl_invocation?(_), do: false
+
+  @doc """
   Installs the headless seams into the application environment.
 
   Called by `yoke review` (and any other CI subcommand) before starting a

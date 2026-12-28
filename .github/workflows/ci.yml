@@ -61,6 +61,8 @@ jobs:
           key: dllb-binary-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-dllb.sh') }}-latest-${{ steps.binary-cache.outputs.day }}
       - name: Install dllb-server
         if: steps.dllb-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/install-dllb.sh
       - name: Add installed binaries to PATH
         run: |

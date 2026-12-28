@@ -37,19 +37,28 @@ export MOCK_CURL_MODE=fail
 printf '%s\n' "$*" >> "$MOCK_CURL_LOG"
 url=
 output=
+write_out=
 while [ "$#" -gt 0 ]; do
   case "$1" in
     https://*) url="$1"; shift ;;
     -o) output="$2"; shift 2 ;;
-    --retry|--retry-delay|--retry-max-time|--connect-timeout|--max-time) shift 2 ;;
+    -w) write_out="$2"; shift 2 ;;
+    --retry|--retry-delay|--retry-max-time|--connect-timeout|--max-time|-H) shift 2 ;;
     *) shift ;;
   esac
 done
 [ "$MOCK_CURL_MODE" != fail ] || exit 22
 case "$url" in
-  */releases/latest)
+  https://api.github.com/*/releases/latest)
+    [ "$MOCK_CURL_MODE" != api_403 ] || exit 22
     [ "$MOCK_CURL_MODE" != empty ] || exit 0
     printf '%s\n' '{"tag_name":"v9.9.9"}'
+    ;;
+  https://github.com/*/releases/latest)
+    [ "$MOCK_CURL_MODE" != empty ] || exit 0
+    if [ "$write_out" = '%{url_effective}' ]; then
+      printf '%s\n' "${url%/latest}/tag/v9.9.9"
+    fi
     ;;
   *)
     [ -n "$output" ] || exit 2
@@ -241,7 +250,27 @@ else
   fail "yoke latest lookup failure was not reported"
 fi
 
-echo "Test 10: every download requests bounded retries and timeouts"
+echo "Test 10: latest lookup falls back to redirect when GitHub API returns 403"
+out="$(DLLB_VERSION='' DLLB_REQUIRED=1 MOCK_CURL_MODE=api_403 \
+  DLLB_INSTALL_DIR="$WORK_DIR/dllb-redirect" "$INSTALLER" 2>&1)"
+status=$?
+if [ "$status" -eq 0 ] && [ -x "$WORK_DIR/dllb-redirect/dllb-server" ]; then
+  pass "dllb installer falls back to web redirect on API 403"
+else
+  fail "dllb redirect fallback failed: $out"
+fi
+hash="$(sha256sum "$fake/yoke" | awk '{print $1}')"
+printf '%s  yoke\n' "$hash" > "$fake/yoke.sha256"
+out="$(YOKE_VERSION='' MOCK_CURL_MODE=api_403 \
+  YOKE_INSTALL_DIR="$WORK_DIR/yoke-redirect" "$PROJECT_ROOT/scripts/install.sh" 2>&1)"
+status=$?
+if [ "$status" -eq 0 ] && [ -x "$WORK_DIR/yoke-redirect/yoke" ]; then
+  pass "yoke installer falls back to web redirect on API 403"
+else
+  fail "yoke redirect fallback failed: $out"
+fi
+
+echo "Test 11: every download requests bounded retries and timeouts"
 if [ -s "$MOCK_CURL_LOG" ] &&
    ! grep -v -- '--retry 3 --retry-delay 2 --retry-max-time 90 --connect-timeout 10 --max-time 30' "$MOCK_CURL_LOG"; then
   pass "all requests include retry and timeout options"

@@ -64,10 +64,34 @@ defmodule Yoke.CLI.HeadlessTest do
       source = File.read!("lib/yoke/cli/main.ex")
 
       prime_at = :binary.match(source, "Yoke.CLI.Output.prime()") |> elem(0)
+      seams_at = :binary.match(source, "Yoke.Config.CI.configure_boot_seams(args)") |> elem(0)
       start_at = :binary.match(source, "Application.ensure_all_started(:yoke)") |> elem(0)
 
       assert prime_at < start_at,
              "Output.prime/0 must run before Application.ensure_all_started/1"
+
+      assert seams_at < start_at,
+             "configure_boot_seams/1 must run before Application.ensure_all_started/1"
+    end
+
+    test "should_watch_filesystem?/0 returns false in CI and non-interactive mode" do
+      prior_ci = System.get_env("CI")
+      prior_non_interactive = Application.get_env(:yoke, :non_interactive)
+
+      on_exit(fn ->
+        if prior_ci == nil, do: System.delete_env("CI"), else: System.put_env("CI", prior_ci)
+
+        if prior_non_interactive == nil,
+          do: Application.delete_env(:yoke, :non_interactive),
+          else: Application.put_env(:yoke, :non_interactive, prior_non_interactive)
+      end)
+
+      System.put_env("CI", "true")
+      refute Yoke.MCP.ServerManager.should_watch_filesystem?()
+
+      System.delete_env("CI")
+      Application.put_env(:yoke, :non_interactive, true)
+      refute Yoke.MCP.ServerManager.should_watch_filesystem?()
     end
 
     test "prime/0 pins the mode so later writes are styled consistently" do

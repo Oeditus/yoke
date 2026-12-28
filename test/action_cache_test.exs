@@ -63,7 +63,12 @@ defmodule Yoke.ActionCacheTest do
     for source <- [@action, @ci, @ragex_ci] do
       assert step(source, "Restore dllb binary") =~
                "dllb-binary-v1-${{ runner.os }}-${{ runner.arch }}-"
+
+      assert step(source, "Install dllb-server") =~
+               "GITHUB_TOKEN: ${{ github.token }}"
     end
+
+    assert step(@ragex_ci, "Install dllb-server") =~ ~s(DLLB_REQUIRED: "1")
   end
 
   @tag :tmp_dir

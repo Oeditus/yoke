@@ -269,7 +269,9 @@ runs:
     - name: Remove stale dllb runtime state
       if: ${{ inputs.with-ragex == 'true' }}
       shell: bash
-      run: rm -f .ragex/dllb.instance.json .ragex/*.sock
+      run: |
+        rm -f .ragex/dllb.instance.json .ragex/*.sock
+        echo "YOKE_WITH_RAGEX=true" >> "$GITHUB_ENV"
 
     - name: Resolve review range
       id: range

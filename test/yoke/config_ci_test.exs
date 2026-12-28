@@ -279,4 +279,78 @@ defmodule Yoke.Config.CITest do
       assert Application.get_env(:ragex, :dllb_server_bin) == bin
     end
   end
+
+  describe "with_ragex?/0 and configure_boot_seams/1" do
+    setup do
+      env_keys = ~w(CI GITHUB_ACTIONS YOKE_WITH_RAGEX)
+      prior_env = Map.new(env_keys, fn k -> {k, System.get_env(k)} end)
+
+      app_keys = [:interaction, :auto_start_ragex, :non_interactive, :output_mode]
+      prior_app = Map.new(app_keys, fn k -> {k, Application.get_env(:yoke, k)} end)
+
+      Enum.each(env_keys, &System.delete_env/1)
+
+      on_exit(fn ->
+        Enum.each(prior_env, fn
+          {k, nil} -> System.delete_env(k)
+          {k, v} -> System.put_env(k, v)
+        end)
+
+        Enum.each(prior_app, fn
+          {k, nil} -> Application.delete_env(:yoke, k)
+          {k, v} -> Application.put_env(:yoke, k, v)
+        end)
+      end)
+
+      :ok
+    end
+
+    test "parses YOKE_WITH_RAGEX values" do
+      assert CI.with_ragex?() == :unset
+
+      for val <- ["true", "TRUE", "1", "yes"] do
+        System.put_env("YOKE_WITH_RAGEX", val)
+        assert CI.with_ragex?() == :enabled
+      end
+
+      for val <- ["false", "FALSE", "0", "no"] do
+        System.put_env("YOKE_WITH_RAGEX", val)
+        assert CI.with_ragex?() == :disabled
+      end
+    end
+
+    test "disables auto_start_ragex in CI when YOKE_WITH_RAGEX is unset" do
+      Application.put_env(:yoke, :auto_start_ragex, true)
+      System.put_env("CI", "true")
+
+      assert :ok = CI.configure_boot_seams(["--prompt", "fix"])
+      assert Application.get_env(:yoke, :auto_start_ragex) == false
+      assert Application.get_env(:yoke, :non_interactive) == true
+      assert Application.get_env(:yoke, :interaction) == Yoke.Interaction.Policy
+    end
+
+    test "enables auto_start_ragex in CI when YOKE_WITH_RAGEX=true" do
+      Application.put_env(:yoke, :auto_start_ragex, false)
+      System.put_env("CI", "true")
+      System.put_env("YOKE_WITH_RAGEX", "true")
+
+      assert :ok = CI.configure_boot_seams(["review", "--dry-run"])
+      assert Application.get_env(:yoke, :auto_start_ragex) == true
+      assert Application.get_env(:yoke, :non_interactive) == true
+    end
+
+    test "disables auto_start_ragex for non-REPL subcommands outside CI" do
+      for args <- [["review", "--dry-run"], ["lint"], ["audit"], ["--help"]] do
+        Application.put_env(:yoke, :auto_start_ragex, true)
+        assert :ok = CI.configure_boot_seams(args)
+        assert Application.get_env(:yoke, :auto_start_ragex) == false
+      end
+    end
+
+    test "leaves auto_start_ragex alone for local interactive REPL" do
+      Application.put_env(:yoke, :auto_start_ragex, true)
+      assert :ok = CI.configure_boot_seams([])
+      assert Application.get_env(:yoke, :auto_start_ragex) == true
+    end
+  end
 end

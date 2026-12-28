@@ -97,13 +97,31 @@ fi
 
 target="${arch}-${os}"
 
-if [ -z "$VERSION" ] || [ "$VERSION" = "latest" ]; then
-  log "Resolving the latest dllb release…"
-  VERSION="$(
+resolve_latest_version() {
+  local version=""
+  version="$(
     github_api "https://api.github.com/repos/${REPO}/releases/latest" \
       | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
       | head -n1
-  )" || fail "could not resolve the latest release of ${REPO}"
+  )" || version=""
+
+  if [ -z "$version" ]; then
+    # Fall back to the web redirect when the REST API is rate-limited (e.g.
+    # unauthenticated HTTP 403 on shared CI runner IPs).
+    local effective=""
+    effective="$(download -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest")" || effective=""
+    case "$effective" in
+      *"/releases/tag/"*) version="${effective##*/releases/tag/}" ;;
+    esac
+  fi
+
+  [ -n "$version" ] || return 1
+  printf '%s\n' "$version"
+}
+
+if [ -z "$VERSION" ] || [ "$VERSION" = "latest" ]; then
+  log "Resolving the latest dllb release…"
+  VERSION="$(resolve_latest_version)" || fail "could not resolve the latest release of ${REPO}"
   [ -n "$VERSION" ] || fail "could not determine the latest release of ${REPO}"
 fi
 

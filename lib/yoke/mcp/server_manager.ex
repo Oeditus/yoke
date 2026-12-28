@@ -659,7 +659,12 @@ defmodule Yoke.MCP.ServerManager do
     # files changed. Suppress auto-SCIP on warm incremental starts while still
     # allowing it on cold starts (empty graph) and explicit full reindexes.
     run_analysis = fn ->
-      analyzer.(target_dir, Keyword.put(analyze_opts, :load_project, false))
+      final_opts =
+        analyze_opts
+        |> Keyword.put(:load_project, false)
+        |> Keyword.put_new(:watch, should_watch_filesystem?())
+
+      analyzer.(target_dir, final_opts)
     end
 
     if warm_incremental_run?(opts, existing_nodes) do
@@ -676,6 +681,23 @@ defmodule Yoke.MCP.ServerManager do
 
     :exit, reason ->
       {:error, {:exit, reason}}
+  end
+
+  @doc false
+  def should_watch_filesystem? do
+    cond do
+      Yoke.Config.CI.ci?() ->
+        false
+
+      Application.get_env(:yoke, :non_interactive, false) ->
+        false
+
+      :os.type() == {:unix, :linux} ->
+        not is_nil(System.find_executable("inotifywait"))
+
+      true ->
+        true
+    end
   end
 
   defp warm_incremental_run?(opts, existing_nodes) do
@@ -917,9 +939,6 @@ defmodule Yoke.MCP.ServerManager do
 
   defp configure_ragex_store(target_dir) do
     use_dllb? = Code.ensure_loaded?(Dllb) and Application.get_env(:dllb, :enabled, true)
-    backend = if use_dllb?, do: :dllb, else: :ets
-
-    if use_dllb?, do: ensure_dllb_server_binary()
 
     host = System.get_env("DLLB_HOST", Application.get_env(:dllb, :host, "127.0.0.1"))
 
@@ -940,6 +959,30 @@ defmodule Yoke.MCP.ServerManager do
         "per_project" -> :per_project
         "global" -> :global
         _ -> Application.get_env(:ragex, :dllb_mode, :per_project)
+      end
+
+    {use_dllb?, backend} =
+      cond do
+        not use_dllb? ->
+          {false, :ets}
+
+        dllb_mode == :per_project ->
+          case ensure_dllb_server_binary() do
+            {:ok, _bin} ->
+              {true, :dllb}
+
+            :not_found ->
+              Logger.info(
+                "󱐋🔌 dllb-server binary not found; using in-memory ETS backend for Ragex Knowledge Graph."
+              )
+
+              Application.put_env(:dllb, :enabled, false)
+              {false, :ets}
+          end
+
+        true ->
+          _ = ensure_dllb_server_binary()
+          {true, :dllb}
       end
 
     Application.put_env(:ragex, :store_backend, backend)
@@ -1324,13 +1367,13 @@ defmodule Yoke.MCP.ServerManager do
       Application.get_env(:ragex, :dllb_server_bin) || System.get_env("DLLB_SERVER_BIN")
 
     if is_binary(existing_bin) and existing_bin != "" and File.exists?(existing_bin) do
-      :ok
+      {:ok, existing_bin}
     else
       repo_dir =
         System.get_env("YOKE_REPO_DIR") ||
           Application.get_env(:yoke, :repo_dir)
 
-      user_home = System.user_home() || System.get_env("HOME") || "/home/am"
+      user_home = System.user_home() || System.get_env("HOME") || "/root"
 
       candidates =
         [
@@ -1338,6 +1381,7 @@ defmodule Yoke.MCP.ServerManager do
           repo_dir && Path.expand("../dllb/target/debug/dllb-server", repo_dir),
           Path.join(user_home, ".local/bin/dllb-server"),
           Path.join(user_home, ".cargo/bin/dllb-server"),
+          "/usr/local/bin/dllb-server",
           "/opt/Proyectos/Oeditus/dllb/target/release/dllb-server",
           "/opt/Proyectos/Oeditus/dllb/target/debug/dllb-server",
           System.find_executable("dllb-server")
@@ -1346,15 +1390,12 @@ defmodule Yoke.MCP.ServerManager do
 
       case Enum.find(candidates, &File.exists?/1) do
         nil ->
-          Logger.warning(
-            "󱐋🔌 dllb-server binary not found in PATH or standard candidate locations. Per-project Ragex Knowledge Graph daemon may fail to start."
-          )
-
-          :ok
+          :not_found
 
         found_bin ->
           Application.put_env(:ragex, :dllb_server_bin, found_bin)
           System.put_env("DLLB_SERVER_BIN", found_bin)
+          {:ok, found_bin}
       end
     end
   end
