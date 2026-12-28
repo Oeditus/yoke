@@ -159,7 +159,7 @@ jobs:
           if [ -z "$pr_url" ]; then
             pr_url="$(gh pr create \
               --title "fix: ${FINDING_TITLE}" \
-              --body "$(printf 'Automated remediation dispatched from **Yoke Cloud**.\n\n- File: `%s`\n- Finding: %s\n\n<!-- yoke-remediation-id: %s -->' "$TARGET_FILE" "$FINDING_TITLE" "$REMEDIATION_ID")" 2>/dev/null \
+              --body "$(printf "Automated remediation dispatched from **Yoke Cloud**.\n\n- File: \`%s\`\n- Finding: %s\n\n<!-- yoke-remediation-id: %s -->" "$TARGET_FILE" "$FINDING_TITLE" "$REMEDIATION_ID")" 2>/dev/null \
               || gh pr list --head "$branch" --state all --json url --jq '.[0].url // ""')"
           fi
           pr_number="$(echo "$pr_url" | grep -oE '[0-9]+$' || true)"
