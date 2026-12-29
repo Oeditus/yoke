@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.0] - 2026-12-29
+
+### Changed
+
+- **Full configurability for budgets, policy ceilings, pricing, and limits**:
+  - Removed duplicated hardcoded `20_000_000` token budgets, pricing (`0.01`), timeout (`300_000`), retry, context window, and diff-cap fallbacks across `Yoke.Config`, `Yoke.Config.CI`, `Yoke.Interaction.Policy`, `Yoke.CI.Budget`, `Yoke.Brain.Session`, `Yoke.Git`, `Yoke.Client.RetryBudget`, `Yoke.Client.DeepSeekAPI`, `Yoke.CI.Lint`, and CLI helpers.
+  - Added `Yoke.Config.defaults/0` (supporting `:yoke, :config_defaults`) and `:yoke, :policy_defaults` overrides, plus environment overrides (`YOKE_TOKEN_BUDGET`, `YOKE_MAX_TOKENS_BUDGET`, `YOKE_MAX_TOOL_CALLS`, `YOKE_MAX_WALL_CLOCK_S`, `YOKE_MAX_COST_USD`, `YOKE_MAX_DIFF_BYTES`, `YOKE_PRICE_PER_MILLION_*`, `YOKE_API_RETRY_*`, `YOKE_CHAT_RECEIVE_TIMEOUT_MS`, `YOKE_LINT_TIMEOUT_MS`, `YOKE_MAX_URL_BYTES`).
+  - Allowed `null` / `unlimited` budget ceilings in `.yoke/policy.json`, environment variables, and CLI flags, and added `--max-tokens`, `--max-tool-calls`, `--max-wall-clock`, and forwarded `--max-cost` in `Yoke.CLI.CI`.
+
+### Fixed
+
+- **Policy ceiling preservation in `Yoke.CI.Budget.from_policy/2`**: Passing omitted (`nil`) CLI budget options no longer overwrites configured `.yoke/policy.json` ceilings (pass `:unlimited` to lift a ceiling explicitly), and CI budgets now inherit repository `price_per_million_*_tokens` pricing.
+- **Workflow lint**: Fixed shellcheck SC2016 warning in `.github/workflows/yoke-remediate.yml`.
+
 ## [0.40.2] - 2026-12-28
 
 ### Changed
