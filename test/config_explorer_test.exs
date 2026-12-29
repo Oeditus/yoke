@@ -393,7 +393,7 @@ defmodule Yoke.CLI.ConfigExplorerTest do
       assert output =~ "Detailed Item Inspection"
       assert output =~ "Conversations"
       assert output =~ "User"
-      assert output =~ "Robby Ott"
+      assert output =~ Yoke.Config.assistant_name()
       assert output =~ "Task A"
 
       # Scroll down to view the remaining lines (tool calls and markdown code blocks)
