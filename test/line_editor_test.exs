@@ -1,5 +1,11 @@
 defmodule Yoke.LineEditorTest do
-  use ExUnit.Case, async: true
+  # `LineEditor.build_prompt/6` inspects global task registries
+  # (`Yoke.PackageRegistry`, `Yoke.TaskEngine.TaskRegistry`,
+  # `Yoke.TaskEngine.JobManager`) and history tests write to the shared
+  # `:history_file`, so running `async: true` races with concurrent
+  # `Orchestrator`/`TaskEngine` tests and makes the `[⌛]` prompt assertion
+  # flaky under CI load.
+  use ExUnit.Case, async: false
 
   alias Yoke.CLI.LineEditor
 
@@ -124,7 +130,19 @@ defmodule Yoke.LineEditorTest do
       end
     end
 
+    @tag :app
     test "automatically detects active PackageTracker tasks and renders [⌛] until finished" do
+      # Wait briefly for any asynchronous `:DOWN` cleanup in global registries
+      # from previously finished test processes before asserting a clean slate.
+      Enum.reduce_while(1..20, :ok, fn _, _ ->
+        if LineEditor.unfinished_tasks_present?() do
+          Process.sleep(10)
+          {:cont, :ok}
+        else
+          {:halt, :ok}
+        end
+      end)
+
       {:ok, _id} = Yoke.TaskEngine.PackageTracker.register("[A] background work", :subagent)
 
       try do
