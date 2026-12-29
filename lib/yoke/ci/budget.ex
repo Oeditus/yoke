@@ -181,6 +181,95 @@ defmodule Yoke.CI.Budget do
     end
   end
 
+  @doc """
+  Returns an updated budget with the first exhausted ceiling multiplied by
+  `factor` (default `2`), along with metadata describing the increase.
+
+  If `limit * factor` still does not exceed current usage (for example, when
+  the ceiling was `0` or a single turn overshot by more than `factor`x), the
+  new ceiling is bumped to `used * factor` (or a positive default floor when
+  `used == 0`) so continuing is guaranteed to grant headroom.
+
+  Returns `:ok` if no ceiling is currently exhausted.
+  """
+  @spec increase_exceeded(t(), pos_integer()) :: :ok | {:ok, t(), map()}
+  def increase_exceeded(%__MODULE__{} = budget, factor \\ 2)
+      when is_integer(factor) and factor >= 2 do
+    cond do
+      exceeded?(budget.max_tool_calls, budget.tool_calls) ->
+        used = budget.tool_calls
+        prev = budget.max_tool_calls
+        next = scaled_limit(prev, used, factor, 100)
+
+        {:ok, %{budget | max_tool_calls: next},
+         %{
+           dimension: :tool_calls,
+           label: "Tool-call budget",
+           used: used,
+           previous_limit: prev,
+           new_limit: next,
+           formatted_used: format_int(used),
+           formatted_previous_limit: format_int(prev),
+           formatted_new_limit: format_int(next)
+         }}
+
+      exceeded?(budget.max_tokens, total_tokens(budget)) ->
+        used = total_tokens(budget)
+        prev = budget.max_tokens
+        floor = Config.default_config_value("token_budget") || 1_000_000
+        next = scaled_limit(prev, used, factor, floor)
+
+        {:ok, %{budget | max_tokens: next},
+         %{
+           dimension: :tokens,
+           label: "Token budget",
+           used: used,
+           previous_limit: prev,
+           new_limit: next,
+           formatted_used: format_int(used),
+           formatted_previous_limit: format_int(prev),
+           formatted_new_limit: format_int(next)
+         }}
+
+      exceeded?(budget.max_cost_usd, cost_usd(budget)) ->
+        used = cost_usd(budget)
+        prev = budget.max_cost_usd
+        next = scaled_limit(prev * 1.0, used, factor, 2.0) * 1.0
+
+        {:ok, %{budget | max_cost_usd: next},
+         %{
+           dimension: :cost_usd,
+           label: "Cost budget",
+           used: used,
+           previous_limit: prev,
+           new_limit: next,
+           formatted_used: "$#{format_usd(used)}",
+           formatted_previous_limit: "$#{format_usd(prev)}",
+           formatted_new_limit: "$#{format_usd(next)}"
+         }}
+
+      exceeded?(budget.max_wall_clock_s, elapsed_s(budget)) ->
+        used = elapsed_s(budget)
+        prev = budget.max_wall_clock_s
+        next = scaled_limit(prev, used, factor, 900)
+
+        {:ok, %{budget | max_wall_clock_s: next},
+         %{
+           dimension: :wall_clock_s,
+           label: "Wall-clock budget",
+           used: used,
+           previous_limit: prev,
+           new_limit: next,
+           formatted_used: "#{used}s",
+           formatted_previous_limit: "#{prev}s",
+           formatted_new_limit: "#{next}s"
+         }}
+
+      true ->
+        :ok
+    end
+  end
+
   @doc "Returns a JSON-encodable snapshot for the artifact and step summary."
   @spec to_report(t()) :: map()
   def to_report(%__MODULE__{} = budget) do
@@ -227,5 +316,23 @@ defmodule Yoke.CI.Budget do
 
   defp format_usd(value) when is_number(value) do
     :erlang.float_to_binary(value * 1.0, decimals: 4)
+  end
+
+  defp scaled_limit(limit, used, factor, floor) do
+    candidate = limit * factor
+
+    cond do
+      candidate > used -> candidate
+      used > 0 -> used * factor
+      true -> floor
+    end
+  end
+
+  defp format_int(value) when is_integer(value) do
+    value
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+    |> String.reverse()
   end
 end

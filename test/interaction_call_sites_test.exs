@@ -69,6 +69,7 @@ defmodule Yoke.InteractionCallSitesTest do
             :loop_break,
             :api_error,
             :max_depth,
+            :budget_exceeded,
             :tool_permission
           ] do
         assert source =~ "Yoke.Interaction.ask(:#{kind}",

@@ -60,6 +60,7 @@ defmodule Yoke.Interaction.Policy do
     "loop_break" => "deny",
     "api_error" => "deny",
     "max_depth" => "deny",
+    "budget_exceeded" => "deny",
     "tool_permission" => "deny",
     "review_fix" => "deny",
     # Workflow steps: `task_split` asks whether to fan out into parallel git

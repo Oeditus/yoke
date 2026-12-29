@@ -162,4 +162,83 @@ defmodule Yoke.CI.BudgetEnforcementTest do
     assert {:ok, _} =
              Session.generate_code_review(pid, "main", "feature", review_context: context)
   end
+
+  describe "interactive session budget exhaustion" do
+    defmodule RecordingInteraction do
+      @behaviour Yoke.Interaction
+
+      @impl true
+      def ask(kind, context) do
+        if target = Application.get_env(:yoke, :budget_test_listener) do
+          send(target, {:budget_interaction, kind, context})
+        end
+
+        Application.get_env(:yoke, :budget_test_decision, :deny)
+      end
+    end
+
+    setup do
+      prior_impl = Application.get_env(:yoke, :interaction)
+      Application.put_env(:yoke, :interaction, RecordingInteraction)
+      Application.put_env(:yoke, :budget_test_listener, self())
+
+      on_exit(fn ->
+        Application.delete_env(:yoke, :budget_test_listener)
+        Application.delete_env(:yoke, :budget_test_decision)
+
+        if prior_impl == nil,
+          do: Application.delete_env(:yoke, :interaction),
+          else: Application.put_env(:yoke, :interaction, prior_impl)
+      end)
+
+      :ok
+    end
+
+    test "asks the user to double the limit and continues the turn when approved", %{repo: repo} do
+      Application.put_env(:yoke, :budget_test_decision, :approve)
+
+      pid =
+        session(
+          repo,
+          [Fixture.choice("All done after increasing budget.")],
+          budget: budget(%{max_tokens: 1_000, prompt_tokens: 1_000})
+        )
+
+      assert {:ok, %{content: content}} = Session.send_user_message(pid, "keep going")
+      assert content =~ "All done after increasing budget."
+
+      assert_receive {:budget_interaction, :budget_exceeded, context}, 1_000
+      assert context.dimension == :tokens
+      assert context.previous_limit == 1_000
+      assert context.new_limit == 2_000
+      assert context.question =~ "2,000"
+
+      # The session stays alive and preserves the doubled limit for future turns.
+      assert Process.alive?(pid)
+      assert :sys.get_state(pid).budget.max_tokens == 2_000
+    end
+
+    test "stops the turn without terminating the session when declined", %{repo: repo} do
+      Application.put_env(:yoke, :budget_test_decision, :deny)
+
+      pid =
+        session(
+          repo,
+          [Fixture.choice("Should not be reached")],
+          budget: budget(%{max_tokens: 1_000, prompt_tokens: 1_000})
+        )
+
+      assert {:error, reason} = Session.send_user_message(pid, "keep going")
+      assert reason =~ "Token budget exhausted"
+
+      assert_receive {:budget_interaction, :budget_exceeded, context}, 1_000
+      assert context.dimension == :tokens
+
+      # The session process is still alive and idle, not terminated.
+      assert Process.alive?(pid)
+      state = :sys.get_state(pid)
+      assert state.status == :idle
+      assert state.budget.max_tokens == 1_000
+    end
+  end
 end

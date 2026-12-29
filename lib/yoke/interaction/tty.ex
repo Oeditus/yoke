@@ -97,6 +97,24 @@ defmodule Yoke.Interaction.TTY do
     end
   end
 
+  def ask(:budget_exceeded, context) do
+    options =
+      Map.get(context, :options, [
+        "Increase limit (2x) and continue",
+        "Stop turn here"
+      ])
+
+    answer =
+      Spinner.with_paused(fn ->
+        QuestionPrompt.ask_single_question(Map.get(context, :question, ""), options, false)
+      end)
+
+    case answer do
+      %{selected: [selection]} -> classify_budget_choice(selection)
+      _ -> :deny
+    end
+  end
+
   def ask(:api_error, context) do
     options = Map.get(context, :options, ["Retry API call", "Stop turn here"])
 
@@ -221,6 +239,16 @@ defmodule Yoke.Interaction.TTY do
   @spec classify_continue_or_stop(String.t()) :: Yoke.Interaction.decision()
   def classify_continue_or_stop(selection) when is_binary(selection) do
     if String.contains?(selection, "Continue"), do: :approve, else: :deny
+  end
+
+  @doc ~S|Maps a budget-exceeded "Increase / Continue" / "Stop" selection.|
+  @spec classify_budget_choice(String.t()) :: Yoke.Interaction.decision()
+  def classify_budget_choice(selection) when is_binary(selection) do
+    down = String.downcase(selection)
+
+    if String.contains?(down, "increase") or String.contains?(down, "continue"),
+      do: :approve,
+      else: :deny
   end
 
   @doc ~S|Maps an API-error "Retry" / "Stop" selection.|

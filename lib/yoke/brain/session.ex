@@ -1912,14 +1912,59 @@ defmodule Yoke.Brain.Session do
   end
 
   defp run_agent_loop(state, depth, retries \\ 0) do
-    # Hard, fail-closed run budgets (`docs/CI_PLAN.md` Phase 1.3). Checked
-    # before every model call so a runaway loop is stopped at the boundary
-    # rather than after it has already spent the budget. `nil` budget means
-    # no budgets are configured (the interactive default), so this is a no-op
-    # for the REPL.
+    # Run budgets (`docs/CI_PLAN.md` Phase 1.3). Checked before every model
+    # call so a runaway loop is stopped at the boundary rather than after it
+    # has already spent the budget. Review/CI turns fail closed; interactive
+    # sessions ask the user whether to double the exhausted limit and continue.
     case check_budget(state) do
-      :ok -> run_agent_loop_within_budget(state, depth, retries)
-      {:error, reason} -> {{:error, reason}, %{state | status: :idle}}
+      :ok ->
+        run_agent_loop_within_budget(state, depth, retries)
+
+      {:error, reason} ->
+        handle_budget_exceeded(state, depth, retries, reason)
+    end
+  end
+
+  defp handle_budget_exceeded(%{review_context: _} = state, _depth, _retries, reason) do
+    {{:error, reason}, %{state | status: :idle}}
+  end
+
+  defp handle_budget_exceeded(state, depth, retries, reason) do
+    case Yoke.CI.Budget.increase_exceeded(state.budget, 2) do
+      {:ok, increased_budget, info} ->
+        question =
+          "#{info.label} exhausted (#{info.formatted_used}/#{info.formatted_previous_limit}). " <>
+            "Would you like to double the limit to #{info.formatted_new_limit} and continue?"
+
+        choices = [
+          "Increase limit to #{info.formatted_new_limit} (2x) and continue",
+          "Stop turn here"
+        ]
+
+        case Yoke.Interaction.ask(:budget_exceeded, %{
+               question: question,
+               options: choices,
+               dimension: info.dimension,
+               used: info.used,
+               previous_limit: info.previous_limit,
+               new_limit: info.new_limit,
+               reason: reason,
+               cwd: state.cwd
+             }) do
+          :approve ->
+            Logger.info(
+              "[Brain.Session] User increased #{info.label} from " <>
+                "#{info.formatted_previous_limit} to #{info.formatted_new_limit}."
+            )
+
+            run_agent_loop(%{state | budget: increased_budget}, depth, retries)
+
+          _ ->
+            {{:error, reason}, %{state | status: :idle}}
+        end
+
+      :ok ->
+        run_agent_loop_within_budget(state, depth, retries)
     end
   end
 

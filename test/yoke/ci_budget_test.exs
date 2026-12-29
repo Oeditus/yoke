@@ -195,6 +195,73 @@ defmodule Yoke.CI.BudgetTest do
     end
   end
 
+  describe "increase_exceeded/2" do
+    test "returns :ok when no ceiling is exceeded" do
+      assert :ok = Budget.increase_exceeded(budget(%{}))
+    end
+
+    test "doubles an exhausted token ceiling and restores headroom" do
+      b = budget(%{max_tokens: 1_000, prompt_tokens: 600, completion_tokens: 400})
+      assert {:ok, updated, info} = Budget.increase_exceeded(b)
+
+      assert info.dimension == :tokens
+      assert info.previous_limit == 1_000
+      assert info.new_limit == 2_000
+      assert info.formatted_previous_limit == "1,000"
+      assert info.formatted_new_limit == "2,000"
+      assert updated.max_tokens == 2_000
+      assert :ok = Budget.check(updated)
+    end
+
+    test "doubles an exhausted tool-call ceiling" do
+      b = budget(%{max_tool_calls: 10, tool_calls: 10})
+      assert {:ok, updated, info} = Budget.increase_exceeded(b)
+
+      assert info.dimension == :tool_calls
+      assert updated.max_tool_calls == 20
+      assert :ok = Budget.check(updated)
+    end
+
+    test "doubles an exhausted cost ceiling" do
+      b =
+        budget(%{
+          max_cost_usd: 1.0,
+          max_tokens: nil,
+          prompt_tokens: 1_000_000,
+          prompt_price: 1.0
+        })
+
+      assert {:ok, updated, info} = Budget.increase_exceeded(b)
+
+      assert info.dimension == :cost_usd
+      assert updated.max_cost_usd == 2.0
+      assert info.formatted_new_limit == "$2.0000"
+      assert :ok = Budget.check(updated)
+    end
+
+    test "doubles an exhausted wall-clock ceiling" do
+      started = System.monotonic_time(:millisecond) - 61_000
+      b = budget(%{max_wall_clock_s: 60, started_at: started})
+      assert {:ok, updated, info} = Budget.increase_exceeded(b)
+
+      assert info.dimension == :wall_clock_s
+      assert updated.max_wall_clock_s == 120
+      assert :ok = Budget.check(updated)
+    end
+
+    test "grants headroom even when ceiling is 0 or usage overshot by more than 2x" do
+      zero = budget(%{max_tokens: 0, prompt_tokens: 0})
+      assert {:ok, updated_zero, _info} = Budget.increase_exceeded(zero)
+      assert updated_zero.max_tokens > 0
+      assert :ok = Budget.check(updated_zero)
+
+      overshot = budget(%{max_tokens: 100, prompt_tokens: 500})
+      assert {:ok, updated_overshot, _info} = Budget.increase_exceeded(overshot)
+      assert updated_overshot.max_tokens == 1_000
+      assert :ok = Budget.check(updated_overshot)
+    end
+  end
+
   describe "to_report/1" do
     test "exposes every dimension for the artifact" do
       report = Budget.to_report(budget(%{tool_calls: 3, prompt_tokens: 100}))

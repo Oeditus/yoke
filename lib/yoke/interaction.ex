@@ -27,6 +27,7 @@ defmodule Yoke.Interaction do
   | `:loop_break` | The agent is stuck repeating the same tool cycle | stop (deny) |
   | `:api_error` | The provider failed after all retries | stop (deny) |
   | `:max_depth` | The agent loop hit its max tool-iteration depth | stop (deny) |
+  | `:budget_exceeded` | A session budget ceiling (tokens, tool calls, cost, or wall clock) was reached | stop (deny) |
   | `:tool_permission` | A tool call needs explicit user confirmation | deny |
   | `:review_fix` | A review turn wants to apply fixes / record patterns | deny |
 
@@ -47,6 +48,7 @@ defmodule Yoke.Interaction do
           | :loop_break
           | :api_error
           | :max_depth
+          | :budget_exceeded
           | :tool_permission
           | :review_fix
           | :workflow_confirm
@@ -117,6 +119,7 @@ defmodule Yoke.Interaction do
       :loop_break,
       :api_error,
       :max_depth,
+      :budget_exceeded,
       :tool_permission,
       :review_fix,
       :workflow_confirm,

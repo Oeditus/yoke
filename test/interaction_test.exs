@@ -17,6 +17,7 @@ defmodule Yoke.InteractionTest do
       assert :loop_break in kinds
       assert :api_error in kinds
       assert :max_depth in kinds
+      assert :budget_exceeded in kinds
       assert :tool_permission in kinds
       assert :review_fix in kinds
     end
@@ -98,6 +99,11 @@ defmodule Yoke.InteractionTest do
     test "classifies continue / retry / loop / yes-no selections" do
       assert TTY.classify_continue_or_stop("Continue execution (100 more iterations)") == :approve
       assert TTY.classify_continue_or_stop("Stop turn here") == :deny
+
+      assert TTY.classify_budget_choice("Increase limit to 40,000,000 (2x) and continue") ==
+               :approve
+
+      assert TTY.classify_budget_choice("Stop turn here") == :deny
 
       assert TTY.classify_retry_or_stop("Retry API call") == :approve
       assert TTY.classify_retry_or_stop("Stop turn here") == :deny
