@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.1] - 2026-12-29
+
+### Changed
+
+- **Interactive budget extension instead of terminating sessions**: When a session budget ceiling (tokens, tool calls, cost, or wall clock) is exhausted in an interactive turn, `Yoke.Brain.Session` now prompts via the new `:budget_exceeded` `Yoke.Interaction` kind asking whether to double the exhausted limit (`Yoke.CI.Budget.increase_exceeded/2`) and continue. Declining stops only the current turn without terminating the session; headless CI runs (`Yoke.Interaction.Policy`) and code-review turns remain fail-closed.
+
+### Fixed
+
+- **Flaky CI test in `Yoke.LineEditorTest`**: Switched `Yoke.LineEditorTest` to `async: false`, added a brief settle check for global task-registry `:DOWN` cleanup, and tagged the `PackageTracker` prompt test with `@tag :app` so it no longer races with concurrent `Orchestrator`/`TaskEngine` tests or fails under `mix test --no-start`.
+
 ## [0.41.0] - 2026-12-29
 
 ### Changed
