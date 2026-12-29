@@ -390,11 +390,13 @@ defmodule Yoke.MCPServerManagerTest do
              :sys.get_state(pid)
   end
 
-  test "skips auto-SCIP on warm incremental restarts but preserves it on cold starts and force_refresh" do
+  @tag :tmp_dir
+  test "skips auto-SCIP on warm incremental restarts but preserves it on cold starts and force_refresh",
+       %{tmp_dir: cache_root} do
     tmp_dir =
       Path.join(
         System.tmp_dir!(),
-        "yoke_ragex_warm_scip_#{System.unique_integer([:positive])}"
+        "yoke_ragex_warm_scip_#{System.pid()}_#{System.unique_integer([:positive])}"
       )
 
     lib_dir = Path.join(tmp_dir, "lib")
@@ -408,17 +410,25 @@ defmodule Yoke.MCPServerManagerTest do
     end
     """)
 
-    previous_scip = Application.fetch_env(:ragex, :enable_auto_scip)
-    Application.put_env(:ragex, :enable_auto_scip, true)
+    previous_env =
+      for key <- [:enable_auto_scip, :cache_root], do: {key, Application.fetch_env(:ragex, key)}
 
     on_exit(fn ->
-      case previous_scip do
-        {:ok, value} -> Application.put_env(:ragex, :enable_auto_scip, value)
-        :error -> Application.delete_env(:ragex, :enable_auto_scip)
+      for {key, previous} <- previous_env do
+        case previous do
+          {:ok, value} -> Application.put_env(:ragex, key, value)
+          :error -> Application.delete_env(:ragex, key)
+        end
       end
 
-      File.rm_rf(tmp_dir)
+      File.rm_rf!(tmp_dir)
     end)
+
+    # Project cache hashes survive deletion of temporary source directories.
+    # A private cache keeps earlier test runs from turning this cold start warm.
+    Application.put_env(:ragex, :cache_root, cache_root)
+    Application.put_env(:ragex, :enable_auto_scip, true)
+    assert {:error, :not_found} = Ragex.Graph.Persistence.stats(tmp_dir)
 
     caller = self()
 

@@ -1467,8 +1467,13 @@ defmodule Yoke.CLI.ConfigExplorer do
   # Full-Screen Viewport Rendering Engine
   # ---------------------------------------------------------------------
 
-  def render_full_screen(state) do
-    {cols, rows} = terminal_dimensions()
+  @doc """
+  Renders a full-screen frame using the current terminal dimensions by default.
+
+  Pass `{columns, rows}` to render a frame for an explicit viewport.
+  """
+  def render_full_screen(state, dimensions \\ terminal_dimensions()) do
+    {cols, rows} = dimensions
 
     theme = tab_theme(state.active_tab)
 

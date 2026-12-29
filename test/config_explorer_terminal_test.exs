@@ -68,11 +68,18 @@ defmodule Yoke.CLI.ConfigExplorerTerminalTest do
         tree: Map.put(state.tree, :config, %{"example" => true})
     }
 
-    output =
-      ExUnit.CaptureIO.capture_io(:user, fn -> ConfigExplorer.render_full_screen(state) end)
+    for {cols, rows} <- [{80, 24}, {120, 35}, {200, 51}] do
+      output =
+        ExUnit.CaptureIO.capture_io(:user, fn ->
+          ConfigExplorer.render_full_screen(state, {cols, rows})
+        end)
 
-    assert length(String.split(output, "\r\n")) == 35
-    refute output =~ ~r/(?<!\r)\n/
+      lines = String.split(output, "\r\n")
+      assert length(lines) == rows
+      assert Enum.all?(lines, &(ConfigExplorer.display_width(&1) <= cols))
+      refute output =~ ~r/(?<!\r)\n/
+      refute String.ends_with?(output, "\r\n")
+    end
   end
 
   test "session detail cache reuses rendering and invalidates on file change" do
