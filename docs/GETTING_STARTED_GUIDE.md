@@ -136,7 +136,7 @@ Yoke features a built-in **Workflow Engine** that executes multi-step engineerin
 ### Non-Clashing Parallel Worktree Execution
 When a workflow splits a task into sub-tasks:
 1. Each sub-task is assigned its own **isolated Git worktree** at `.yoke/workflows/runs/<run-id>/subtasks/<id>`.
-2. Each worktree runs on its own branch (`<workflow-branch>/subtask/<id>`) under a dedicated `Session` GenServer.
+2. Each worktree runs on its own branch (`<workflow-branch>-subtask-<id>`) under a dedicated `Session` GenServer.
 3. Because sub-tasks execute in separate directory trees, file write races are physically impossible.
 4. Once completed, worktree branches are merged back into the main workflow branch sequentially.
 

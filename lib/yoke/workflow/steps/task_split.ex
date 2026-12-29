@@ -234,9 +234,18 @@ defmodule Yoke.Workflow.Steps.TaskSplit do
     end
   end
 
+  @doc """
+  Builds a sibling branch name for a parallel subtask without nesting beneath
+  `workflow_branch` (Git forbids creating `refs/heads/<branch>/...` while
+  `refs/heads/<branch>` exists).
+  """
+  def subtask_branch_name(workflow_branch, subtask_id) do
+    "#{workflow_branch}-subtask-#{subtask_id}"
+  end
+
   defp run_subtask(context, subtask, base_dir) do
     id = subtask["id"]
-    branch = "#{context.branch}/subtask/#{id}"
+    branch = subtask_branch_name(context.branch, id)
     worktree = Path.join(base_dir, "#{Path.basename(context.branch)}-#{id}")
 
     # Surface this parallel subtask as a running "package" in the status bar

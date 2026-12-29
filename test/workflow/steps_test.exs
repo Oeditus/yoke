@@ -14,6 +14,16 @@ defmodule Yoke.Workflow.StepsTest do
     end
   end
 
+  describe "Steps.TaskSplit.subtask_branch_name/2" do
+    test "builds a sibling branch name that does not nest under the workflow branch" do
+      workflow_branch = Branch.branch_name("yoke/elixir", "elixir-1730000000-ab12cd")
+      subtask_branch = TaskSplit.subtask_branch_name(workflow_branch, "backend-api")
+
+      assert subtask_branch == "yoke/elixir/elixir-1730000000-ab12cd-subtask-backend-api"
+      refute String.starts_with?(subtask_branch, workflow_branch <> "/")
+    end
+  end
+
   describe "Steps.TaskSplit.extract_json_object/1" do
     test "extracts a bare JSON object" do
       assert {:ok, ~s({"subtasks": []})} = TaskSplit.extract_json_object(~s({"subtasks": []}))

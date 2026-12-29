@@ -59,7 +59,7 @@ for this").
 
 An LLM-proposed "non-clashing" split is a best-effort heuristic, not a
 guarantee. So when a split is accepted, each subtask gets its own **git
-worktree** on its own branch (`<workflow-branch>/subtask/<id>`) and its own
+worktree** on its own branch (`<workflow-branch>-subtask-<id>`) and its own
 `Brain.Session` actor rooted at that worktree. Concurrent agent processes can
 then never write to the same files on disk, even if the model's split wasn't
 perfectly non-overlapping -- filesystem isolation, not just a well-intentioned

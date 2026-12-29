@@ -2,6 +2,8 @@ defmodule Yoke.GitTest do
   use ExUnit.Case, async: true
 
   alias Yoke.Git
+  alias Yoke.Workflow.Steps.Branch
+  alias Yoke.Workflow.Steps.TaskSplit
 
   test "returns git status and diff" do
     assert {:ok, _status} = Git.status()
@@ -119,6 +121,28 @@ defmodule Yoke.GitTest do
       assert Git.current_branch(worktree_path) == "subtask/existing"
 
       Git.remove_worktree(worktree_path, repo)
+    end
+
+    test "creates parallel workflow subtask worktrees without colliding with the workflow branch ref",
+         %{repo: repo} do
+      workflow_branch = Branch.branch_name("yoke/elixir", "run-1")
+      assert {:ok, _} = Git.create_branch(workflow_branch, repo)
+
+      subtask_a = TaskSplit.subtask_branch_name(workflow_branch, "a")
+      subtask_b = TaskSplit.subtask_branch_name(workflow_branch, "b")
+
+      wt_a = Path.join(System.tmp_dir!(), "yoke_wt_a_#{System.unique_integer([:positive])}")
+      wt_b = Path.join(System.tmp_dir!(), "yoke_wt_b_#{System.unique_integer([:positive])}")
+
+      try do
+        assert {:ok, _} = Git.add_worktree(wt_a, subtask_a, repo)
+        assert {:ok, _} = Git.add_worktree(wt_b, subtask_b, repo)
+        assert Git.current_branch(wt_a) == subtask_a
+        assert Git.current_branch(wt_b) == subtask_b
+      after
+        Git.remove_worktree(wt_a, repo)
+        Git.remove_worktree(wt_b, repo)
+      end
     end
   end
 
