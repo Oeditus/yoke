@@ -78,16 +78,34 @@ defmodule Yoke.Interaction.Policy do
     "max_tool_calls" => 120,
     "max_wall_clock_s" => 900,
     "max_cost_usd" => 2.0,
-    "max_tokens" => 20_000_000,
     # Cap on the review diff size in bytes (see `Yoke.Git.max_diff_bytes/1`).
     "max_diff_bytes" => 300_000
   }
 
   @policy_path ".yoke/policy.json"
 
-  @doc "Returns the built-in default policy map."
+  @budget_int_keys ~w(max_tool_calls max_wall_clock_s max_tokens max_diff_bytes)
+
+  @doc """
+  Returns the built-in default policy map.
+
+  `"max_tokens"` is sourced from `Yoke.Config.default_config_value("token_budget")`
+  so token budget defaults are never duplicated across modules, and any
+  `Application.get_env(:yoke, :policy_defaults)` map overrides are merged on top.
+  """
   @spec defaults() :: map()
-  def defaults, do: @defaults
+  def defaults do
+    base = Map.put(@defaults, "max_tokens", Yoke.Config.default_config_value("token_budget"))
+
+    case Application.get_env(:yoke, :policy_defaults) do
+      overrides when is_map(overrides) ->
+        normalized = Map.new(overrides, fn {k, v} -> {to_string(k), v} end)
+        Map.merge(base, normalized)
+
+      _ ->
+        base
+    end
+  end
 
   @doc "Returns the repo-relative policy path."
   @spec policy_path() :: String.t()
@@ -98,14 +116,21 @@ defmodule Yoke.Interaction.Policy do
 
   Always returns a fully-populated map: unknown/malformed values are dropped
   and replaced by `defaults/0`, so callers never have to guard against
-  missing keys.
+  missing keys. Environment overrides (`YOKE_MAX_TOOL_CALLS`,
+  `YOKE_MAX_WALL_CLOCK_S`, `YOKE_MAX_COST_USD`, `YOKE_MAX_TOKENS_BUDGET`,
+  `YOKE_TOKEN_BUDGET`, `YOKE_MAX_DIFF_BYTES`) override the local policy file;
+  setting any of them (or the JSON key) to `null`/`unlimited`/`none` lifts
+  that ceiling (`nil`).
   """
   @spec load(String.t()) :: map()
   def load(cwd \\ ".") do
-    local = read_policy_file(env_policy_path() || Path.join(cwd, @policy_path))
+    local =
+      read_policy_file(env_policy_path() || Path.join(cwd, @policy_path))
+      |> Map.merge(env_policy_overrides())
+
     merged = Yoke.Cloud.Policy.merge(local, Yoke.Cloud.Policy.get_cached())
 
-    @defaults
+    defaults()
     |> Map.merge(merged)
     |> normalize()
   end
@@ -155,7 +180,7 @@ defmodule Yoke.Interaction.Policy do
   """
   @spec allow_writes?(String.t()) :: boolean()
   def allow_writes?(cwd \\ ".") do
-    Map.get(load(cwd), "allow_writes", false) == true
+    Map.get(load(cwd), "allow_writes") == true
   end
 
   @doc """
@@ -166,28 +191,32 @@ defmodule Yoke.Interaction.Policy do
   """
   @spec allow_integrations?(String.t()) :: boolean()
   def allow_integrations?(cwd \\ ".") do
-    Map.get(load(cwd), "allow_integrations", false) == true
+    Map.get(load(cwd), "allow_integrations") == true
   end
 
   @doc "Returns the `--fail-on` severity threshold from the policy (`high` by default)."
   @spec fail_on(String.t()) :: String.t()
-  def fail_on(cwd \\ "."), do: Map.get(load(cwd), "fail_on", "high")
+  def fail_on(cwd \\ "."), do: Map.get(load(cwd), "fail_on")
 
-  @doc "Returns the maximum number of tool calls a single run may make."
-  @spec max_tool_calls(String.t()) :: non_neg_integer()
-  def max_tool_calls(cwd \\ "."), do: Map.get(load(cwd), "max_tool_calls", 120)
+  @doc "Returns the maximum number of tool calls a single run may make, or `nil` if unlimited."
+  @spec max_tool_calls(String.t()) :: non_neg_integer() | nil
+  def max_tool_calls(cwd \\ "."), do: Map.get(load(cwd), "max_tool_calls")
 
-  @doc "Returns the maximum wall-clock seconds a single run may take."
-  @spec max_wall_clock_s(String.t()) :: non_neg_integer()
-  def max_wall_clock_s(cwd \\ "."), do: Map.get(load(cwd), "max_wall_clock_s", 900)
+  @doc "Returns the maximum wall-clock seconds a single run may take, or `nil` if unlimited."
+  @spec max_wall_clock_s(String.t()) :: non_neg_integer() | nil
+  def max_wall_clock_s(cwd \\ "."), do: Map.get(load(cwd), "max_wall_clock_s")
 
-  @doc "Returns the maximum USD a single run may spend."
-  @spec max_cost_usd(String.t()) :: float()
-  def max_cost_usd(cwd \\ "."), do: Map.get(load(cwd), "max_cost_usd", 2.0)
+  @doc "Returns the maximum USD a single run may spend, or `nil` if unlimited."
+  @spec max_cost_usd(String.t()) :: float() | nil
+  def max_cost_usd(cwd \\ "."), do: Map.get(load(cwd), "max_cost_usd")
 
-  @doc "Returns the maximum total tokens a single run may consume."
-  @spec max_tokens(String.t()) :: non_neg_integer()
-  def max_tokens(cwd \\ "."), do: Map.get(load(cwd), "max_tokens", 20_000_000)
+  @doc "Returns the maximum total tokens a single run may consume, or `nil` if unlimited."
+  @spec max_tokens(String.t()) :: non_neg_integer() | nil
+  def max_tokens(cwd \\ "."), do: Map.get(load(cwd), "max_tokens")
+
+  @doc "Returns the maximum review diff size in bytes, or `nil` if unlimited."
+  @spec max_diff_bytes(String.t()) :: non_neg_integer() | nil
+  def max_diff_bytes(cwd \\ "."), do: Map.get(load(cwd), "max_diff_bytes")
 
   # ---------------------------------------------------------------------
   # Internals
@@ -218,7 +247,7 @@ defmodule Yoke.Interaction.Policy do
   end
 
   defp normalize(policy) when is_map(policy) do
-    Enum.reduce(policy, @defaults, fn {key, value}, acc ->
+    Enum.reduce(policy, defaults(), fn {key, value}, acc ->
       key = to_string(key)
 
       case normalize_value(key, value) do
@@ -226,6 +255,55 @@ defmodule Yoke.Interaction.Policy do
         normalized -> Map.put(acc, key, normalized)
       end
     end)
+  end
+
+  defp env_policy_overrides do
+    env_specs = [
+      {"YOKE_MAX_TOOL_CALLS", "max_tool_calls", :int},
+      {"YOKE_MAX_WALL_CLOCK_S", "max_wall_clock_s", :int},
+      {"YOKE_MAX_COST_USD", "max_cost_usd", :float},
+      {"YOKE_TOKEN_BUDGET", "max_tokens", :int},
+      {"YOKE_MAX_TOKENS_BUDGET", "max_tokens", :int},
+      {"YOKE_MAX_DIFF_BYTES", "max_diff_bytes", :int}
+    ]
+
+    Enum.reduce(env_specs, %{}, fn {var, key, type}, acc ->
+      case System.get_env(var) do
+        nil ->
+          acc
+
+        "" ->
+          acc
+
+        raw ->
+          case parse_env_budget(type, raw) do
+            {:ok, value} -> Map.put(acc, key, value)
+            :error -> acc
+          end
+      end
+    end)
+  end
+
+  defp parse_env_budget(type, raw) do
+    trimmed = String.trim(raw)
+
+    if String.downcase(trimmed) in ["null", "none", "unlimited"] do
+      {:ok, nil}
+    else
+      case type do
+        :int ->
+          case Integer.parse(trimmed) do
+            {n, ""} when n >= 0 -> {:ok, n}
+            _ -> :error
+          end
+
+        :float ->
+          case Float.parse(trimmed) do
+            {f, ""} when f >= 0 -> {:ok, f}
+            _ -> :error
+          end
+      end
+    end
   end
 
   defp normalize_value(key, value)
@@ -239,9 +317,11 @@ defmodule Yoke.Interaction.Policy do
     end
   end
 
+  defp normalize_value(key, nil) when key in @budget_int_keys or key == "max_cost_usd",
+    do: nil
+
   defp normalize_value(key, value)
-       when key in ["max_tool_calls", "max_wall_clock_s", "max_tokens", "max_diff_bytes"] and
-              is_integer(value) and value >= 0,
+       when key in @budget_int_keys and is_integer(value) and value >= 0,
        do: value
 
   defp normalize_value("max_cost_usd", value) when is_number(value) and value >= 0,

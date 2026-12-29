@@ -233,9 +233,13 @@ defmodule Yoke.CLI.ContextExpander do
 
     case Req.get(url, receive_timeout: 10_000) do
       {:ok, %Req.Response{status: 200, body: body}} when is_binary(body) ->
+        max_url_bytes =
+          Yoke.Config.load_config()["max_url_bytes"] ||
+            Yoke.Config.default_config_value("max_url_bytes")
+
         truncated =
-          if byte_size(body) > 300_000 do
-            binary_part(body, 0, 300_000) <> "\n... [URL content truncated]"
+          if is_integer(max_url_bytes) and max_url_bytes > 0 and byte_size(body) > max_url_bytes do
+            binary_part(body, 0, max_url_bytes) <> "\n... [URL content truncated]"
           else
             body
           end

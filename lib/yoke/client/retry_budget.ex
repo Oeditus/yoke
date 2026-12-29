@@ -33,10 +33,7 @@ defmodule Yoke.Client.RetryBudget do
   `to_opts/1` so it survives being passed as an option between layers.
   """
 
-  @default_max_attempts 6
-  @default_total_timeout_ms 120_000
-  @default_max_backoff_ms 8_000
-  @default_identical_failure_limit 2
+  alias Yoke.Config
 
   @type failure :: {:error, term()}
 
@@ -51,24 +48,25 @@ defmodule Yoke.Client.RetryBudget do
           identical_failures: non_neg_integer()
         }
 
-  defstruct max_attempts: @default_max_attempts,
-            total_timeout_ms: @default_total_timeout_ms,
-            max_backoff_ms: @default_max_backoff_ms,
-            identical_failure_limit: @default_identical_failure_limit,
+  defstruct max_attempts: nil,
+            total_timeout_ms: nil,
+            max_backoff_ms: nil,
+            identical_failure_limit: nil,
             started_at: nil,
             attempts: 0,
             last_failure: nil,
             identical_failures: 0
 
   @doc """
-  Builds a budget from keyword options, falling back to the compiled defaults.
+  Builds a budget from keyword options, falling back to the defaults in
+  `Yoke.Config` (`api_retry_*`).
 
   Recognized keys (all optional):
 
-    * `:max_attempts` -- positive integer, default #{@default_max_attempts}
-    * `:total_timeout_ms` -- positive integer, default #{@default_total_timeout_ms}
-    * `:max_backoff_ms` -- non-negative integer, default #{@default_max_backoff_ms}
-    * `:identical_failure_limit` -- positive integer, default #{@default_identical_failure_limit}
+    * `:max_attempts` -- positive integer (default from `api_retry_max_attempts`)
+    * `:total_timeout_ms` -- positive integer (default from `api_retry_total_timeout_ms`)
+    * `:max_backoff_ms` -- non-negative integer (default from `api_retry_max_backoff_ms`)
+    * `:identical_failure_limit` -- positive integer (default from `api_retry_identical_failure_limit`)
 
   Invalid values are ignored in favour of the default, so a malformed config
   entry cannot disable the bound entirely.
@@ -76,11 +74,26 @@ defmodule Yoke.Client.RetryBudget do
   @spec new(keyword()) :: t()
   def new(opts \\ []) do
     %__MODULE__{
-      max_attempts: positive_opt(opts, :max_attempts, @default_max_attempts),
-      total_timeout_ms: positive_opt(opts, :total_timeout_ms, @default_total_timeout_ms),
-      max_backoff_ms: non_negative_opt(opts, :max_backoff_ms, @default_max_backoff_ms),
+      max_attempts:
+        positive_opt(opts, :max_attempts, Config.default_config_value("api_retry_max_attempts")),
+      total_timeout_ms:
+        positive_opt(
+          opts,
+          :total_timeout_ms,
+          Config.default_config_value("api_retry_total_timeout_ms")
+        ),
+      max_backoff_ms:
+        non_negative_opt(
+          opts,
+          :max_backoff_ms,
+          Config.default_config_value("api_retry_max_backoff_ms")
+        ),
       identical_failure_limit:
-        positive_opt(opts, :identical_failure_limit, @default_identical_failure_limit),
+        positive_opt(
+          opts,
+          :identical_failure_limit,
+          Config.default_config_value("api_retry_identical_failure_limit")
+        ),
       started_at: now_ms()
     }
   end

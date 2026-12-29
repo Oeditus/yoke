@@ -44,10 +44,39 @@ defmodule Yoke.CI.BudgetTest do
     end
 
     test "explicit options override the policy", %{tmp_dir: dir} do
-      Yoke.Interaction.Policy.write(dir, %{"max_cost_usd" => 5.0})
-      b = Budget.from_policy(dir, max_cost_usd: 0.1)
+      Yoke.Interaction.Policy.write(dir, %{"max_cost_usd" => 5.0, "max_tokens" => 50_000})
+      b = Budget.from_policy(dir, max_cost_usd: 0.1, max_tokens: 1_000)
 
       assert b.max_cost_usd == 0.1
+      assert b.max_tokens == 1_000
+    end
+
+    test "nil options preserve the policy ceilings and :unlimited lifts them", %{tmp_dir: dir} do
+      Yoke.Interaction.Policy.write(dir, %{"max_cost_usd" => 5.0, "max_tokens" => 50_000})
+
+      b_preserved = Budget.from_policy(dir, max_cost_usd: nil, max_tokens: nil)
+      assert b_preserved.max_cost_usd == 5.0
+      assert b_preserved.max_tokens == 50_000
+
+      b_unlimited = Budget.from_policy(dir, max_cost_usd: :unlimited, max_tokens: :unlimited)
+      assert b_unlimited.max_cost_usd == nil
+      assert b_unlimited.max_tokens == nil
+    end
+
+    test "reads per-million token prices from repo .yoke/config.json", %{tmp_dir: dir} do
+      File.mkdir_p!(Path.join(dir, ".yoke"))
+
+      File.write!(
+        Path.join(dir, ".yoke/config.json"),
+        Yoke.Json.encode!(%{
+          "price_per_million_prompt_tokens" => 1.5,
+          "price_per_million_completion_tokens" => 3.0
+        })
+      )
+
+      b = Budget.from_policy(dir)
+      assert b.prompt_price == 1.5
+      assert b.completion_price == 3.0
     end
 
     test "starts the wall clock" do

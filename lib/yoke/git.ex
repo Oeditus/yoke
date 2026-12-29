@@ -38,15 +38,12 @@ defmodule Yoke.Git do
     e -> {:error, "Cannot resolve review revision: #{Exception.message(e)}"}
   end
 
-  # Default cap on the size of a review diff, in bytes.
-  #
-  # 300 KB is a good default: it bounds both the model's context cost and the
-  # CI job's runtime. Repositories can tighten it with `max_diff_bytes` in
-  # `.yoke/policy.json`.
-  @default_max_diff_bytes 300_000
-
-  @doc "Returns the effective review-diff cap in bytes for `cwd`."
-  @spec max_diff_bytes(String.t()) :: non_neg_integer()
+  @doc """
+  Returns the effective review-diff cap in bytes for `cwd`, or `nil` when
+  explicitly configured as unlimited (`null` in `.yoke/policy.json` or
+  `YOKE_MAX_DIFF_BYTES=unlimited`).
+  """
+  @spec max_diff_bytes(String.t()) :: non_neg_integer() | nil
   def max_diff_bytes(cwd \\ ".") do
     # An explicit override (e.g. `yoke review --max-diff-bytes`) wins over the
     # policy file, so a legitimately large PR can be reviewed without editing
@@ -56,23 +53,23 @@ defmodule Yoke.Git do
         limit
 
       _ ->
-        case Yoke.Interaction.Policy.load(cwd)["max_diff_bytes"] do
-          limit when is_integer(limit) and limit > 0 -> limit
-          _ -> @default_max_diff_bytes
-        end
+        Yoke.Interaction.Policy.max_diff_bytes(cwd)
     end
   end
 
   defp complete_review_diff(diff, cwd) do
-    limit = max_diff_bytes(cwd)
+    case max_diff_bytes(cwd) do
+      nil ->
+        :ok
 
-    if byte_size(diff) > limit do
-      {:error,
-       "Review diff is #{format_bytes(byte_size(diff))}, over the #{format_bytes(limit)} " <>
-         "limit. No partial review was generated. Either review a smaller commit range, " <>
-         "or raise the limit with `max_diff_bytes` in .yoke/policy.json."}
-    else
-      :ok
+      limit when byte_size(diff) > limit ->
+        {:error,
+         "Review diff is #{format_bytes(byte_size(diff))}, over the #{format_bytes(limit)} " <>
+           "limit. No partial review was generated. Either review a smaller commit range, " <>
+           "or raise the limit with `max_diff_bytes` in .yoke/policy.json."}
+
+      _ ->
+        :ok
     end
   end
 

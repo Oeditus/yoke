@@ -18,19 +18,25 @@ defmodule Yoke.Client.DeepSeekAPI do
   #
   # 300s is deliberately generous: a long reasoning-model completion can
   # legitimately take minutes. It is a liveness backstop, not a latency target.
-  @receive_timeout_ms 300_000
-
   @doc """
   Returns the per-request HTTP receive timeout, in milliseconds.
 
-  Overridable via `:yoke, :chat_receive_timeout_ms` so a test can exercise
-  the timeout path without waiting five minutes.
+  Precedence:
+  1. `Application.get_env(:yoke, :chat_receive_timeout_ms)`
+  2. `Yoke.Config.load_config()["chat_receive_timeout_ms"]` (including `YOKE_CHAT_RECEIVE_TIMEOUT_MS`)
+  3. `Yoke.Config.default_config_value("chat_receive_timeout_ms")`
   """
   @spec receive_timeout_ms() :: pos_integer()
   def receive_timeout_ms do
     case Application.get_env(:yoke, :chat_receive_timeout_ms) do
-      ms when is_integer(ms) and ms > 0 -> ms
-      _ -> @receive_timeout_ms
+      ms when is_integer(ms) and ms > 0 ->
+        ms
+
+      _ ->
+        case Yoke.Config.load_config()["chat_receive_timeout_ms"] do
+          ms when is_integer(ms) and ms > 0 -> ms
+          _ -> Yoke.Config.default_config_value("chat_receive_timeout_ms")
+        end
     end
   end
 

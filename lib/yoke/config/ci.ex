@@ -41,18 +41,43 @@ defmodule Yoke.Config.CI do
     "YOKE_API_KEY" => "api_key",
     "YOKE_DEFAULT_BRANCH" => "default_branch",
     "YOKE_MAX_TOKENS" => "max_tokens",
+    "YOKE_TOKEN_BUDGET" => "token_budget",
+    "YOKE_MAX_CONTEXT_TOKENS" => "max_context_tokens",
     "YOKE_MAX_TOOL_DEPTH" => "max_tool_depth",
     "YOKE_TEMPERATURE" => "temperature",
+    "YOKE_PRICE_PER_MILLION_PROMPT_TOKENS" => "price_per_million_prompt_tokens",
+    "YOKE_PRICE_PER_MILLION_COMPLETION_TOKENS" => "price_per_million_completion_tokens",
+    "YOKE_API_RETRY_MAX_ATTEMPTS" => "api_retry_max_attempts",
+    "YOKE_API_RETRY_TOTAL_TIMEOUT_MS" => "api_retry_total_timeout_ms",
+    "YOKE_API_RETRY_MAX_BACKOFF_MS" => "api_retry_max_backoff_ms",
+    "YOKE_API_RETRY_IDENTICAL_FAILURE_LIMIT" => "api_retry_identical_failure_limit",
+    "YOKE_CHAT_RECEIVE_TIMEOUT_MS" => "chat_receive_timeout_ms",
+    "YOKE_LINT_TIMEOUT_MS" => "lint_timeout_ms",
+    "YOKE_MAX_URL_BYTES" => "max_url_bytes",
     "YOKE_LANGUAGES" => "languages",
     "YOKE_ASSISTANT_NAME" => "assistant_name",
     "YOKE_ELIXIR_PLUGINS" => "elixir_plugins"
   }
 
-  # Config keys whose environment values are integers.
-  @integer_keys ~w(max_tokens max_tool_depth)
+  # Config keys whose environment values are integers (some also accept "null"/"unlimited").
+  @nullable_integer_keys ~w(max_tokens token_budget)
+
+  @integer_keys ~w(
+    max_tokens
+    token_budget
+    max_context_tokens
+    max_tool_depth
+    api_retry_max_attempts
+    api_retry_total_timeout_ms
+    api_retry_max_backoff_ms
+    api_retry_identical_failure_limit
+    chat_receive_timeout_ms
+    lint_timeout_ms
+    max_url_bytes
+  )
 
   # Config keys whose environment values are floats.
-  @float_keys ~w(temperature)
+  @float_keys ~w(temperature price_per_million_prompt_tokens price_per_million_completion_tokens)
 
   @doc """
   Loads the effective CI configuration for `cwd`.
@@ -314,24 +339,7 @@ defmodule Yoke.Config.CI do
   # Reads only the repository layer -- never `~/.yoke`.
   defp read_repo_config(cwd) do
     path = Path.join(cwd, ".yoke/config.json")
-
-    defaults =
-      %{
-        "assistant_name" => "Robby Ott",
-        "model" => "deepseek-flash",
-        "endpoint" => "https://api.deepseek.com/chat/completions",
-        "permission_mode" => "ask_confirm",
-        "tool_permissions" => %{},
-        "max_tool_depth" => 1000,
-        "plan_gate_enabled" => true,
-        "plan_gate_threshold" => 2,
-        "loop_detection_enabled" => true,
-        "max_cycle_period" => 4,
-        "max_tokens" => nil,
-        "default_branch" => nil,
-        "languages" => nil,
-        "elixir_plugins" => true
-      }
+    defaults = Yoke.Config.defaults()
 
     case File.read(path) do
       {:ok, content} ->
@@ -352,6 +360,19 @@ defmodule Yoke.Config.CI do
   end
 
   defp coerce("elixir_plugins", value), do: truthy?(value)
+
+  defp coerce(key, value) when key in @nullable_integer_keys do
+    trimmed = String.trim(value)
+
+    if String.downcase(trimmed) in ["null", "none", "unlimited"] do
+      nil
+    else
+      case Integer.parse(trimmed) do
+        {int, ""} -> int
+        _ -> value
+      end
+    end
+  end
 
   defp coerce(key, value) when key in @integer_keys do
     case Integer.parse(String.trim(value)) do

@@ -324,11 +324,12 @@ defmodule Yoke.CLI.Formatter do
   """
   def format_context_gauge(
         total_tokens,
-        max_tokens \\ 128_000,
+        max_tokens \\ nil,
         cost_usd \\ 0.0,
         delta_tokens \\ 0,
         serving_processes \\ nil
       ) do
+    max_tokens = max_tokens || Yoke.Config.default_config_value("max_context_tokens")
     pct = min(100, round(total_tokens / max(max_tokens, 1) * 100))
     bar_width = 14
     filled = round(pct / 100 * bar_width)

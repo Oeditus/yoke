@@ -1986,20 +1986,21 @@ defmodule Yoke.CLI.Repl do
     request. Omit it (or set `null`) to let the provider apply its own default;
     tune it per model/provider (e.g. `deepseek-reasoner`) as needed.
 
-    Set the local session token budget (default: `20000000`, or `null` for
-    unlimited) by adding `"token_budget": <n>` to `~/.yoke/config.json` or
-    `.yoke/config.json`.
+    Set the local session token budget (default: `#{Yoke.Config.default_config_value("token_budget")}`,
+    or `null` for unlimited) by adding `"token_budget": <n>` to `~/.yoke/config.json`
+    or `.yoke/config.json`, or by setting `YOKE_TOKEN_BUDGET=<n|unlimited>`.
 
     Set the model's per-million-token prices (used for the status bar cost
     gauge, `/cost`, and `/stats`) by adding `"price_per_million_prompt_tokens": <n>`
     and `"price_per_million_completion_tokens": <n>` to `~/.yoke/config.json`
-    (USD per 1M tokens; defaults: prompt 0.01, completion 0.01 — i.e. 100,000,000
-    tokens per $1 USD). Set them globally when you use a model/provider with
-    different rates so the reported cost reflects your actual rate.
+    (USD per 1M tokens; defaults: prompt #{Yoke.Config.default_config_value("price_per_million_prompt_tokens")},
+    completion #{Yoke.Config.default_config_value("price_per_million_completion_tokens")}).
+    Set them globally when you use a model/provider with different rates so the
+    reported cost reflects your actual rate.
 
     Override how many consecutive tool-calling turns a single agent loop
     runs before pausing to ask whether to continue by adding
-    `"max_tool_depth": <n>` to `.yoke/config.json` (default: `1000`).
+    `"max_tool_depth": <n>` to `.yoke/config.json` (default: `#{Yoke.Config.default_config_value("max_tool_depth")}`).
 
     **Hotkeys:** `Ctrl+P` toggles permission mode, `Ctrl+G` toggles sandbox
     bounds, `Ctrl+B` toggles the idle status bar between gauge and compact mode

@@ -243,11 +243,10 @@ defmodule Yoke.CI.Lint do
   end
 
   # `Task.yield/2` has no clause for a `nil` timeout, so a missing or
-  # unparseable `--timeout` must be normalised to the default rather than
-  # passed through.
-  defp normalize_timeout(nil), do: 300_000
+  # unparseable `--timeout` must be normalised to the configured default rather
+  # than passed through.
   defp normalize_timeout(ms) when is_integer(ms) and ms > 0, do: ms
-  defp normalize_timeout(_), do: 300_000
+  defp normalize_timeout(_), do: Yoke.Config.default_config_value("lint_timeout_ms")
 
   defp error_finding(tool, output) do
     %{

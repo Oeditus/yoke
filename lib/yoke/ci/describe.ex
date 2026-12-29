@@ -149,7 +149,13 @@ defmodule Yoke.CI.Describe do
   end
 
   defp check_budget(opts, cwd) do
-    budget = Budget.from_policy(cwd, max_cost_usd: opts[:max_cost])
+    budget =
+      Budget.from_policy(cwd,
+        max_cost_usd: opts[:max_cost],
+        max_tokens: opts[:max_tokens],
+        max_tool_calls: opts[:max_tool_calls],
+        max_wall_clock_s: opts[:max_wall_clock_s]
+      )
 
     case Budget.check(budget) do
       :ok -> :ok

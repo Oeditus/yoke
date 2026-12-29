@@ -260,6 +260,22 @@ defmodule Yoke.InteractionTest do
       assert Policy.max_tokens(dir) == 1000
     end
 
+    test "allows null ceilings in policy.json to represent unlimited budgets", %{tmp_dir: dir} do
+      Policy.write(dir, %{
+        "max_tool_calls" => nil,
+        "max_wall_clock_s" => nil,
+        "max_cost_usd" => nil,
+        "max_tokens" => nil,
+        "max_diff_bytes" => nil
+      })
+
+      assert Policy.max_tool_calls(dir) == nil
+      assert Policy.max_wall_clock_s(dir) == nil
+      assert Policy.max_cost_usd(dir) == nil
+      assert Policy.max_tokens(dir) == nil
+      assert Policy.max_diff_bytes(dir) == nil
+    end
+
     test "never consults the user's home directory", %{tmp_dir: dir} do
       # A policy file in the working directory is the only file consulted.
       # Prove it by pointing HOME at a directory that contains a policy

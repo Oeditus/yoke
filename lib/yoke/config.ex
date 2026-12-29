@@ -61,8 +61,17 @@ defmodule Yoke.Config do
     "api_retry_max_backoff_ms" => 8_000,
     "api_retry_identical_failure_limit" => 2,
     # Default local session token budget (prompt + completion). Exceeding this
-    # limit aborts the turn fail-closed. Set to `null` for unlimited.
+    # limit aborts the turn fail-closed. Set to `null` (or `YOKE_TOKEN_BUDGET=unlimited`)
+    # for unlimited.
     "token_budget" => 20_000_000,
+    # Per-request HTTP receive timeout for chat completions (ms). Override via
+    # `chat_receive_timeout_ms` in config or `YOKE_CHAT_RECEIVE_TIMEOUT_MS`.
+    "chat_receive_timeout_ms" => 300_000,
+    # Default per-tool timeout for `yoke lint` (ms). Override via
+    # `lint_timeout_ms` in config, `YOKE_LINT_TIMEOUT_MS`, or `--timeout`.
+    "lint_timeout_ms" => 300_000,
+    # Maximum bytes read when expanding external URLs in context.
+    "max_url_bytes" => 300_000,
     # Model pricing, expressed as USD per 1,000,000 tokens, used to compute
     # the estimated session cost shown by the status bar gauge, /cost, and
     # /stats. Defaults to 100,000,000 tokens per 1 USD ($0.01/1M for both
@@ -297,13 +306,45 @@ defmodule Yoke.Config do
     end
   end
 
+  @env_overrides %{
+    "YOKE_TOKEN_BUDGET" => {:nullable_int, "token_budget"},
+    "YOKE_MAX_TOKENS" => {:nullable_int, "max_tokens"},
+    "YOKE_MAX_CONTEXT_TOKENS" => {:int, "max_context_tokens"},
+    "YOKE_MAX_TOOL_DEPTH" => {:int, "max_tool_depth"},
+    "YOKE_PRICE_PER_MILLION_PROMPT_TOKENS" => {:float, "price_per_million_prompt_tokens"},
+    "YOKE_PRICE_PER_MILLION_COMPLETION_TOKENS" => {:float, "price_per_million_completion_tokens"},
+    "YOKE_API_RETRY_MAX_ATTEMPTS" => {:int, "api_retry_max_attempts"},
+    "YOKE_API_RETRY_TOTAL_TIMEOUT_MS" => {:int, "api_retry_total_timeout_ms"},
+    "YOKE_API_RETRY_MAX_BACKOFF_MS" => {:int, "api_retry_max_backoff_ms"},
+    "YOKE_API_RETRY_IDENTICAL_FAILURE_LIMIT" => {:int, "api_retry_identical_failure_limit"},
+    "YOKE_CHAT_RECEIVE_TIMEOUT_MS" => {:int, "chat_receive_timeout_ms"},
+    "YOKE_LINT_TIMEOUT_MS" => {:int, "lint_timeout_ms"},
+    "YOKE_MAX_URL_BYTES" => {:int, "max_url_bytes"}
+  }
+
+  @doc """
+  Returns the built-in default configuration map, merged with any
+  `Application.get_env(:yoke, :config_defaults)` overrides.
+  """
+  @spec defaults() :: map()
+  def defaults do
+    case Application.get_env(:yoke, :config_defaults) do
+      overrides when is_map(overrides) ->
+        normalized = Map.new(overrides, fn {k, v} -> {to_string(k), v} end)
+        Map.merge(@default_config, normalized)
+
+      _ ->
+        @default_config
+    end
+  end
+
   @doc "Returns the built-in default value for a configuration key."
-  def default_config_value(key), do: Map.get(@default_config, key)
+  def default_config_value(key), do: Map.get(defaults(), key)
 
   @doc "Reads and decodes a JSON config file, returning `%{}` when absent or malformed."
   def read_json_file(path), do: read_json_config(path)
 
-  @doc "Loads combined configuration (global + workspace override)."
+  @doc "Loads combined configuration (defaults + global + workspace override + env overrides)."
   def load_config(cwd \\ ".") do
     global_cfg = read_json_config(global_config_path())
     local_cfg = read_json_config(local_config_path(cwd || "."))
@@ -329,10 +370,54 @@ defmodule Yoke.Config do
     local_integrations = Map.get(local_cfg, "integrations", %{})
     combined_integrations = merge_integration_maps(global_integrations, local_integrations)
 
-    Map.merge(@default_config, merged_cfg)
+    defaults()
+    |> Map.merge(merged_cfg)
+    |> Map.merge(env_config_overrides())
     |> Map.put("tool_permissions", combined_perms)
     |> Map.put("mcp_servers", combined_mcp)
     |> Map.put("integrations", combined_integrations)
+  end
+
+  defp env_config_overrides do
+    Enum.reduce(@env_overrides, %{}, fn {var, {type, key}}, acc ->
+      case System.get_env(var) do
+        nil ->
+          acc
+
+        "" ->
+          acc
+
+        raw ->
+          case parse_env_value(type, raw) do
+            {:ok, value} -> Map.put(acc, key, value)
+            :error -> acc
+          end
+      end
+    end)
+  end
+
+  defp parse_env_value(:nullable_int, raw) do
+    trimmed = String.trim(raw)
+
+    if String.downcase(trimmed) in ["null", "none", "unlimited"] do
+      {:ok, nil}
+    else
+      parse_env_value(:int, trimmed)
+    end
+  end
+
+  defp parse_env_value(:int, raw) do
+    case Integer.parse(String.trim(raw)) do
+      {n, ""} when n >= 0 -> {:ok, n}
+      _ -> :error
+    end
+  end
+
+  defp parse_env_value(:float, raw) do
+    case Float.parse(String.trim(raw)) do
+      {f, ""} when f >= 0 -> {:ok, f}
+      _ -> :error
+    end
   end
 
   defp merge_named_maps(global, local) when is_map(global) and is_map(local),

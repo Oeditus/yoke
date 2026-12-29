@@ -2642,7 +2642,11 @@ defmodule Yoke.CLI.LineEditor do
   # window. This is overridable per-workspace by setting "max_context_tokens"
   # in .yoke/config.json (or ~/.yoke/config.json), in case that limit changes.
   defp context_window_tokens(_model) do
-    Map.get(Config.load_config(), "max_context_tokens", 64_000)
+    Map.get(
+      Config.load_config(),
+      "max_context_tokens",
+      Config.default_config_value("max_context_tokens")
+    )
   end
 
   defp center_in_ruler(cols, content_str, content_visible_len) do

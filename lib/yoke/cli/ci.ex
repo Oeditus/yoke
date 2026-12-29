@@ -50,6 +50,9 @@ defmodule Yoke.CLI.CI do
     provider: :string,
     endpoint: :string,
     max_cost: :string,
+    max_tokens: :string,
+    max_tool_calls: :string,
+    max_wall_clock: :string,
     max_diff_bytes: :string,
     dry_run: :boolean,
     elixir_plugins: :boolean,
@@ -135,6 +138,9 @@ defmodule Yoke.CLI.CI do
       provider: :string,
       endpoint: :string,
       max_cost: :string,
+      max_tokens: :string,
+      max_tool_calls: :string,
+      max_wall_clock: :string,
       max_diff_bytes: :string,
       output: :string,
       format: :string,
@@ -179,8 +185,11 @@ defmodule Yoke.CLI.CI do
       --pr <number>       Describe a GitHub PR instead of a branch range
       --model <name>      Model override
       --endpoint <url>    Endpoint override
-      --max-cost <usd>    Hard USD budget for this run
-      --max-diff-bytes <n>  Override the review diff cap (default 300000)
+      --max-cost <usd>      Hard USD budget for this run (or "unlimited")
+      --max-tokens <n>      Hard total token budget for this run (or "unlimited")
+      --max-tool-calls <n>  Hard tool-call budget for this run (or "unlimited")
+      --max-wall-clock <s>  Hard wall-clock budget in seconds (or "unlimited")
+      --max-diff-bytes <n>  Override the review diff cap
       --format <fmt>      markdown | json | summary (default: summary)
       --output <path>     Artifact path (default: $RUNNER_TEMP/yoke-describe.json)
       -h, --help          Show this help
@@ -201,7 +210,10 @@ defmodule Yoke.CLI.CI do
         model: opts[:model],
         provider: opts[:provider],
         endpoint: opts[:endpoint],
-        max_cost: parse_cost(opts[:max_cost])
+        max_cost: parse_budget_float(opts[:max_cost]),
+        max_tokens: parse_budget_int(opts[:max_tokens]),
+        max_tool_calls: parse_budget_int(opts[:max_tool_calls]),
+        max_wall_clock_s: parse_budget_int(opts[:max_wall_clock])
       ]
       |> Enum.reject(fn {_k, v} -> is_nil(v) end)
 
@@ -255,15 +267,6 @@ defmodule Yoke.CLI.CI do
       )
 
     IO.puts(Formatter.format_info("Artifact: #{artifact}"))
-  end
-
-  defp parse_cost(nil), do: nil
-
-  defp parse_cost(value) when is_binary(value) do
-    case Float.parse(String.trim(value)) do
-      {cost, _} -> cost
-      :error -> nil
-    end
   end
 
   defp stringify(map) when is_map(map), do: Map.new(map, fn {k, v} -> {to_string(k), v} end)
@@ -677,7 +680,9 @@ defmodule Yoke.CLI.CI do
       [
         cwd: cwd,
         fail_on: opts[:fail_on],
-        timeout: parse_timeout(opts[:timeout]) || 300_000
+        timeout:
+          parse_timeout(opts[:timeout]) ||
+            Yoke.Config.CI.load_ci_config(cwd)["lint_timeout_ms"]
       ]
       |> maybe_put(:tools, nonempty(Keyword.get_values(opts, :tool)))
 
@@ -837,8 +842,11 @@ defmodule Yoke.CLI.CI do
       --post              Post the review to the PR via `gh`
       --model <name>      Model override
       --endpoint <url>    Endpoint override
-      --max-cost <usd>    Hard USD budget for this run
-      --max-diff-bytes <n>  Override the review diff cap (default 300000)
+      --max-cost <usd>      Hard USD budget for this run (or "unlimited")
+      --max-tokens <n>      Hard total token budget for this run (or "unlimited")
+      --max-tool-calls <n>  Hard tool-call budget for this run (or "unlimited")
+      --max-wall-clock <s>  Hard wall-clock budget in seconds (or "unlimited")
+      --max-diff-bytes <n>  Override the review diff cap
       --no-elixir-plugins   Skip Elixir language plugins (oeditus_credo, propwise, credo) on diff
       --no-baseline       Ignore the cloud baseline and report every finding
       --dry-run           Resolve the review context and exit without calling the model
@@ -869,6 +877,10 @@ defmodule Yoke.CLI.CI do
       model: opts[:model],
       provider: opts[:provider],
       endpoint: opts[:endpoint],
+      max_cost: parse_budget_float(opts[:max_cost]),
+      max_tokens: parse_budget_int(opts[:max_tokens]),
+      max_tool_calls: parse_budget_int(opts[:max_tool_calls]),
+      max_wall_clock_s: parse_budget_int(opts[:max_wall_clock]),
       max_diff_bytes: parse_int(opts[:max_diff_bytes]),
       elixir_plugins: opts[:elixir_plugins],
       baseline: opts[:baseline]
@@ -884,6 +896,44 @@ defmodule Yoke.CLI.CI do
       _ -> nil
     end
   end
+
+  defp parse_budget_int(nil), do: nil
+  defp parse_budget_int(:unlimited), do: :unlimited
+  defp parse_budget_int(n) when is_integer(n) and n >= 0, do: n
+
+  defp parse_budget_int(value) when is_binary(value) do
+    trimmed = String.trim(value)
+
+    if String.downcase(trimmed) in ["null", "none", "unlimited"] do
+      :unlimited
+    else
+      case Integer.parse(trimmed) do
+        {n, ""} when n >= 0 -> n
+        _ -> nil
+      end
+    end
+  end
+
+  defp parse_budget_int(_), do: nil
+
+  defp parse_budget_float(nil), do: nil
+  defp parse_budget_float(:unlimited), do: :unlimited
+  defp parse_budget_float(n) when is_number(n) and n >= 0, do: n * 1.0
+
+  defp parse_budget_float(value) when is_binary(value) do
+    trimmed = String.trim(value)
+
+    if String.downcase(trimmed) in ["null", "none", "unlimited"] do
+      :unlimited
+    else
+      case Float.parse(trimmed) do
+        {f, ""} when f >= 0 -> f
+        _ -> nil
+      end
+    end
+  end
+
+  defp parse_budget_float(_), do: nil
 
   @doc """
   Maps a completed review result onto a process exit code.

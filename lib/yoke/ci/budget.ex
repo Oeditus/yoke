@@ -35,10 +35,9 @@ defmodule Yoke.CI.Budget do
   interactive session never disagree about what a review cost.
   """
 
+  alias Yoke.Config
+  alias Yoke.Config.CI, as: CIConfig
   alias Yoke.Interaction.Policy
-
-  @default_prompt_price 0.01
-  @default_completion_price 0.01
 
   @derive JSON.Encoder
   defstruct [
@@ -54,8 +53,9 @@ defmodule Yoke.CI.Budget do
     # Monotonic start time, in milliseconds.
     started_at: nil,
     # Per-million-token prices used for the cost estimate.
-    prompt_price: @default_prompt_price,
-    completion_price: @default_completion_price
+    # `nil` falls back to `Yoke.Config.default_config_value/1`.
+    prompt_price: nil,
+    completion_price: nil
   ]
 
   @type t :: %__MODULE__{}
@@ -63,20 +63,32 @@ defmodule Yoke.CI.Budget do
   @doc """
   Builds a budget from the effective policy for `cwd`.
 
-  `opts` may override any ceiling (used by `--max-cost`), and may supply
-  `:prompt_price` / `:completion_price` from the repository config.
+  `opts` may override any ceiling (used by `--max-cost`, `--max-tokens`,
+  `--max-tool-calls`, `--max-wall-clock`), and may supply `:prompt_price` /
+  `:completion_price` (defaulting to the repository CI config's
+  `price_per_million_*_tokens`). Passing `nil` for a ceiling option falls back
+  to the policy value; pass `:unlimited` to lift a ceiling explicitly.
   """
   @spec from_policy(String.t(), keyword()) :: t()
   def from_policy(cwd \\ ".", opts \\ []) do
     policy = Policy.load(cwd)
+    ci_cfg = CIConfig.load_ci_config(cwd)
+
+    default_prompt_price =
+      ci_cfg["price_per_million_prompt_tokens"] ||
+        Config.default_config_value("price_per_million_prompt_tokens")
+
+    default_completion_price =
+      ci_cfg["price_per_million_completion_tokens"] ||
+        Config.default_config_value("price_per_million_completion_tokens")
 
     %__MODULE__{
-      max_tool_calls: Keyword.get(opts, :max_tool_calls, policy["max_tool_calls"]),
-      max_wall_clock_s: Keyword.get(opts, :max_wall_clock_s, policy["max_wall_clock_s"]),
-      max_tokens: Keyword.get(opts, :max_tokens, policy["max_tokens"]),
-      max_cost_usd: Keyword.get(opts, :max_cost_usd, policy["max_cost_usd"]),
-      prompt_price: Keyword.get(opts, :prompt_price, @default_prompt_price),
-      completion_price: Keyword.get(opts, :completion_price, @default_completion_price),
+      max_tool_calls: resolve_ceiling(opts, :max_tool_calls, policy["max_tool_calls"]),
+      max_wall_clock_s: resolve_ceiling(opts, :max_wall_clock_s, policy["max_wall_clock_s"]),
+      max_tokens: resolve_ceiling(opts, :max_tokens, policy["max_tokens"]),
+      max_cost_usd: resolve_ceiling(opts, :max_cost_usd, policy["max_cost_usd"]),
+      prompt_price: Keyword.get(opts, :prompt_price) || default_prompt_price,
+      completion_price: Keyword.get(opts, :completion_price) || default_completion_price,
       started_at: now_ms()
     }
   end
@@ -115,8 +127,15 @@ defmodule Yoke.CI.Budget do
   @doc "Returns the estimated cost in USD consumed so far."
   @spec cost_usd(t()) :: float()
   def cost_usd(%__MODULE__{} = budget) do
-    budget.prompt_tokens * budget.prompt_price / 1_000_000 +
-      budget.completion_tokens * budget.completion_price / 1_000_000
+    prompt_price =
+      budget.prompt_price || Config.default_config_value("price_per_million_prompt_tokens")
+
+    completion_price =
+      budget.completion_price ||
+        Config.default_config_value("price_per_million_completion_tokens")
+
+    budget.prompt_tokens * prompt_price / 1_000_000 +
+      budget.completion_tokens * completion_price / 1_000_000
   end
 
   @doc "Returns elapsed wall-clock seconds since `started_at`."
@@ -180,6 +199,14 @@ defmodule Yoke.CI.Budget do
   # ---------------------------------------------------------------------
   # Internals
   # ---------------------------------------------------------------------
+
+  defp resolve_ceiling(opts, key, default) do
+    case Keyword.get(opts, key) do
+      nil -> default
+      :unlimited -> nil
+      value -> value
+    end
+  end
 
   # A `nil` ceiling means unlimited, so it is never exceeded.
   defp exceeded?(nil, _used), do: false

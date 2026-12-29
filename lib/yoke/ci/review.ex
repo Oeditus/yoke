@@ -153,11 +153,15 @@ defmodule Yoke.CI.Review do
   end
 
   defp start_session(opts, cwd) do
-    # Hard, fail-closed budgets (`docs/CI_PLAN.md` Phase 1.3). `--max-cost`
-    # tightens the policy ceiling for this run only.
+    # Hard, fail-closed budgets (`docs/CI_PLAN.md` Phase 1.3). CLI flags
+    # (`--max-cost`, `--max-tokens`, `--max-tool-calls`, `--max-wall-clock`)
+    # override the policy ceilings for this run only.
     budget =
       Yoke.CI.Budget.from_policy(cwd,
-        max_cost_usd: parse_cost(Keyword.get(opts, :max_cost))
+        max_cost_usd: parse_cost(Keyword.get(opts, :max_cost)),
+        max_tokens: Keyword.get(opts, :max_tokens),
+        max_tool_calls: Keyword.get(opts, :max_tool_calls),
+        max_wall_clock_s: Keyword.get(opts, :max_wall_clock_s)
       )
 
     session_opts =
@@ -175,13 +179,20 @@ defmodule Yoke.CI.Review do
   end
 
   defp parse_cost(nil), do: nil
+  defp parse_cost(:unlimited), do: :unlimited
 
   defp parse_cost(value) when is_number(value), do: value * 1.0
 
   defp parse_cost(value) when is_binary(value) do
-    case Float.parse(String.trim(value)) do
-      {cost, _} -> cost
-      :error -> nil
+    trimmed = String.trim(value)
+
+    if String.downcase(trimmed) in ["null", "none", "unlimited"] do
+      :unlimited
+    else
+      case Float.parse(trimmed) do
+        {cost, _} -> cost
+        :error -> nil
+      end
     end
   end
 

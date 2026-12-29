@@ -97,6 +97,22 @@ defmodule Yoke.CLI.CITest do
       assert opts[:model] == "m"
       assert opts[:endpoint] == "http://e"
     end
+
+    test "forwards budget flags including unlimited values" do
+      opts =
+        CI.review_opts(
+          base: "main",
+          max_cost: "1.5",
+          max_tokens: "500000",
+          max_tool_calls: "unlimited",
+          max_wall_clock: "null"
+        )
+
+      assert opts[:max_cost] == 1.5
+      assert opts[:max_tokens] == 500_000
+      assert opts[:max_tool_calls] == :unlimited
+      assert opts[:max_wall_clock_s] == :unlimited
+    end
   end
 
   describe "exit_code_for/1" do

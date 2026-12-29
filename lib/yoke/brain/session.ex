@@ -466,29 +466,36 @@ defmodule Yoke.Brain.Session do
       turn_phase: :general,
       step_count: 0,
       max_tool_depth:
-        opts[:max_tool_depth] || Map.get(Config.load_config(cwd), "max_tool_depth", 1000),
-      # Hardcoded "plan -> approve -> execute" gate for non-trivial tasks. The
-      # gate is default-ON and read from config (`plan_gate_enabled`,
+        opts[:max_tool_depth] ||
+          Map.get(cfg, "max_tool_depth", Config.default_config_value("max_tool_depth")),
+      # "plan -> approve -> execute" gate for non-trivial tasks. The gate is
+      # default-ON and read from config (`plan_gate_enabled`,
       # `plan_gate_threshold`). `plan_approved_for_turn` is set true once the
       # user approves a plan for the current agent turn, so later tool-call
       # batches in the SAME turn don't re-prompt. Subagent and workflow
       # sessions keep their own behavior (they never arm the gate).
       plan_gate_enabled:
-        opts[:plan_gate_enabled] || Map.get(Config.load_config(cwd), "plan_gate_enabled", true),
+        opts[:plan_gate_enabled] ||
+          Map.get(cfg, "plan_gate_enabled", Config.default_config_value("plan_gate_enabled")),
       plan_gate_threshold:
-        opts[:plan_gate_threshold] || Map.get(Config.load_config(cwd), "plan_gate_threshold", 2),
+        opts[:plan_gate_threshold] ||
+          Map.get(cfg, "plan_gate_threshold", Config.default_config_value("plan_gate_threshold")),
       plan_approved_for_turn: false,
       loop_detection_enabled:
         Keyword.get(
           opts,
           :loop_detection_enabled,
-          Map.get(Config.load_config(cwd), "loop_detection_enabled", true)
+          Map.get(
+            cfg,
+            "loop_detection_enabled",
+            Config.default_config_value("loop_detection_enabled")
+          )
         ),
       max_cycle_period:
         Keyword.get(
           opts,
           :max_cycle_period,
-          Map.get(Config.load_config(cwd), "max_cycle_period", 4)
+          Map.get(cfg, "max_cycle_period", Config.default_config_value("max_cycle_period"))
         ),
       suppress_tools: false,
       # Consecutive "you narrated instead of acting" notices for the current
@@ -498,7 +505,11 @@ defmodule Yoke.Brain.Session do
         Keyword.get(
           opts,
           :narrate_continuation_enabled,
-          Map.get(cfg, "narrate_continuation_enabled", true)
+          Map.get(
+            cfg,
+            "narrate_continuation_enabled",
+            Config.default_config_value("narrate_continuation_enabled")
+          )
         ),
       # Consecutive "restate implicit question via ask_question" nudges for
       # the current turn. Reset when a user turn starts and when the turn completes.
@@ -507,7 +518,7 @@ defmodule Yoke.Brain.Session do
       # Optional per-request completion-token cap, read from config
       # ("max_tokens") and forwarded to the DeepSeek API on each call.
       # `nil` means "not set" and the field is omitted from requests.
-      max_tokens: opts[:max_tokens] || Map.get(Config.load_config(cwd), "max_tokens"),
+      max_tokens: opts[:max_tokens] || Map.get(cfg, "max_tokens"),
       # Cumulative provider retry budget for the current turn (issue #22).
       # Shared with the HTTP client so both retry layers count against one
       # attempt limit and one wall-clock deadline. `nil` means "start a fresh
@@ -533,7 +544,7 @@ defmodule Yoke.Brain.Session do
       compacted_context: nil,
       # Hard run budgets (`docs/CI_PLAN.md` Phase 1.3). CI runs pass a full
       # `Yoke.CI.Budget` struct via `opts[:budget]`; local interactive sessions
-      # default to a token budget configured by `token_budget` (20,000,000).
+      # use the configurable `token_budget` setting from `Yoke.Config`.
       budget: resolve_session_budget(opts, cfg)
     }
 
@@ -1916,9 +1927,23 @@ defmodule Yoke.Brain.Session do
     if Keyword.has_key?(opts, :budget) do
       opts[:budget]
     else
-      case Map.get(cfg, "token_budget", 20_000_000) do
+      case Map.get(cfg, "token_budget", Config.default_config_value("token_budget")) do
         limit when is_integer(limit) and limit >= 0 ->
-          %Yoke.CI.Budget{max_tokens: limit}
+          %Yoke.CI.Budget{
+            max_tokens: limit,
+            prompt_price:
+              Map.get(
+                cfg,
+                "price_per_million_prompt_tokens",
+                Config.default_config_value("price_per_million_prompt_tokens")
+              ),
+            completion_price:
+              Map.get(
+                cfg,
+                "price_per_million_completion_tokens",
+                Config.default_config_value("price_per_million_completion_tokens")
+              )
+          }
 
         _ ->
           nil
@@ -3127,10 +3152,18 @@ defmodule Yoke.Brain.Session do
     config = Map.new(state.provider_options, fn {k, v} -> {to_string(k), v} end)
 
     prompt_per_million =
-      Map.get(config, "price_per_million_prompt_tokens", 0.01) / 1_000_000
+      Map.get(
+        config,
+        "price_per_million_prompt_tokens",
+        Config.default_config_value("price_per_million_prompt_tokens")
+      ) / 1_000_000
 
     completion_per_million =
-      Map.get(config, "price_per_million_completion_tokens", 0.01) / 1_000_000
+      Map.get(
+        config,
+        "price_per_million_completion_tokens",
+        Config.default_config_value("price_per_million_completion_tokens")
+      ) / 1_000_000
 
     prompt_tokens * prompt_per_million + completion_tokens * completion_per_million
   end

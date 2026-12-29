@@ -384,17 +384,19 @@ secret pattern is replaced by a redaction record, not uploaded.
 Every run has four hard, **fail-closed** budgets (`Yoke.CI.Budget`), read from
 the policy document:
 
-| Key | Meaning | Default |
-| :--- | :--- | ---: |
-| `max_tool_calls` | Total tool calls in one run | 120 |
-| `max_wall_clock_s` | Wall-clock seconds in one run | 900 |
-| `max_tokens` | Total tokens (prompt + completion) | 20 000 000 |
-| `max_cost_usd` | Estimated USD spend | 2.00 |
+| Key | Meaning | Default | Env override |
+| :--- | :--- | ---: | :--- |
+| `max_tool_calls` | Total tool calls in one run | 120 | `YOKE_MAX_TOOL_CALLS` |
+| `max_wall_clock_s` | Wall-clock seconds in one run | 900 | `YOKE_MAX_WALL_CLOCK_S` |
+| `max_tokens` | Total tokens (prompt + completion) | 20 000 000 | `YOKE_MAX_TOKENS_BUDGET` / `YOKE_TOKEN_BUDGET` |
+| `max_cost_usd` | Estimated USD spend | 2.00 | `YOKE_MAX_COST_USD` |
 
-Exceeding any of them aborts the turn with an error naming the ceiling and
-the value reached — never a warning that lets the run continue. `--max-cost`
-tightens the cost ceiling for a single invocation without editing the policy
-file.
+Every ceiling can be set to `null` in `.yoke/policy.json` (or `unlimited` via
+environment variable or CLI flag) to lift that limit. Exceeding any active
+ceiling aborts the turn with an error naming the ceiling and the value reached —
+never a warning that lets the run continue. CLI flags `--max-cost`,
+`--max-tokens`, `--max-tool-calls`, and `--max-wall-clock` override the policy
+ceilings for a single invocation without editing the policy file.
 
 Cost uses the same per-million-token prices as the status bar and `/cost`
 (`price_per_million_prompt_tokens` / `price_per_million_completion_tokens`), so
