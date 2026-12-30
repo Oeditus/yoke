@@ -250,6 +250,16 @@ defmodule Yoke.CLI.Help do
     """,
     "reset" =>
       "/reset\nClear conversation history, context tokens, checkpoints, and terminal output.",
+    "resolve" => """
+    /resolve <issue-url | owner/repo#number | #number | number> [--allow-ai]
+    Fetch a GitHub issue, check whether it was authored by an AI assistant, and
+    either close it as "not planned" (unless --allow-ai is passed or allow_ai: true
+    is set in project or global config) or investigate and resolve it.
+    Shows the drafted GitHub comment for confirmation/amendment before posting;
+    when resolved, pushes a new branch and opens a PR referencing the issue.
+    Example: /resolve https://github.com/owner/repo/issues/42
+    Example: /resolve 42 --allow-ai
+    """,
     "resume" => """
     /resume [session_id]
     Select a saved conversation interactively, or resume it by ID.

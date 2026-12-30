@@ -150,7 +150,11 @@ defmodule Yoke.Config do
     # (sed, awk, cat, head, tail, grep, rg, ag, find, ls, tree, wc, etc.) when invoked
     # directly (or after `cd <dir> &&`) through the LLM `bash` tool. Legitimate build/test
     # pipelines such as `mix test | tail -n 30` remain allowed. Set to false to opt out.
-    "enforce_bash_analogs" => true
+    "enforce_bash_analogs" => true,
+    # Allow `/resolve` to work on GitHub issues detected as AI-assistant-authored
+    # without passing `--allow-ai`. When false (default), AI-authored issues are
+    # closed as "not planned" with a comment requesting a human rewrite.
+    "allow_ai" => false
   }
 
   @doc "Returns the configured project languages list or nil if auto-detection should be used."
@@ -303,6 +307,28 @@ defmodule Yoke.Config do
     case Application.get_env(:yoke, :enforce_bash_analogs) do
       val when is_boolean(val) -> val
       _ -> boolean_opt(load_config(cwd), "enforce_bash_analogs", true)
+    end
+  end
+
+  @doc """
+  Returns true when `/resolve` is allowed to proceed on GitHub issues detected
+  as authored by an AI assistant without the `--allow-ai` flag.
+
+  Checks `Application.get_env(:yoke, :allow_ai)` first, then returns `true` if
+  `"allow_ai": true` is set in either the workspace-local config
+  (`.yoke/config.json`) or the system-wide config (`~/.yoke/config.json`).
+  Defaults to `false`.
+  """
+  @spec allow_ai?(String.t()) :: boolean()
+  def allow_ai?(cwd \\ ".") do
+    case Application.get_env(:yoke, :allow_ai) do
+      val when is_boolean(val) ->
+        val
+
+      _ ->
+        global_cfg = read_json_config(global_config_path())
+        local_cfg = read_json_config(local_config_path(cwd || "."))
+        Map.get(global_cfg, "allow_ai") == true or Map.get(local_cfg, "allow_ai") == true
     end
   end
 

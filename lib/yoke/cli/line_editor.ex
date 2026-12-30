@@ -69,6 +69,7 @@ defmodule Yoke.CLI.LineEditor do
     "/quit",
     "/ragex",
     "/reset",
+    "/resolve",
     "/resume",
     "/review",
     "/review-conversation",

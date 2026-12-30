@@ -213,6 +213,43 @@ defmodule Yoke.Interaction.TTY do
     end
   end
 
+  def ask(:resolve_comment, context) do
+    draft = Map.get(context, :comment, "")
+
+    default_options =
+      if Yoke.CLI.Editor.editor_set?() do
+        [
+          "Post comment as-is (Recommended)",
+          "Edit comment in $EDITOR",
+          "Cancel (do not post)"
+        ]
+      else
+        [
+          "Post comment as-is (Recommended)",
+          "Cancel (do not post)"
+        ]
+      end
+
+    options = Map.get(context, :options, default_options)
+
+    answer =
+      Spinner.with_paused(fn ->
+        QuestionPrompt.ask_single_question(Map.get(context, :question, ""), options, false)
+      end)
+
+    case answer do
+      %{custom: text} when is_binary(text) ->
+        trimmed = String.trim(text)
+        if trimmed == "", do: :deny, else: {:answer, trimmed}
+
+      %{selected: [selection]} ->
+        classify_resolve_comment_selection(selection, draft)
+
+      _ ->
+        :deny
+    end
+  end
+
   def ask(_kind, _context), do: :deny
 
   # The classification helpers below are the exact predicates the pre-seam
@@ -267,6 +304,30 @@ defmodule Yoke.Interaction.TTY do
   @spec classify_yes_no(String.t()) :: Yoke.Interaction.decision()
   def classify_yes_no(selection) when is_binary(selection) do
     if String.starts_with?(selection, "Yes"), do: :approve, else: :deny
+  end
+
+  @doc "Maps a `/resolve` comment confirmation selection onto approve, edit/amend, or deny."
+  @spec classify_resolve_comment_selection(String.t(), String.t()) ::
+          Yoke.Interaction.decision()
+  def classify_resolve_comment_selection(selection, draft) when is_binary(selection) do
+    down = String.downcase(String.trim(selection))
+
+    cond do
+      String.starts_with?(down, "cancel") or String.contains?(down, "do not") ->
+        :deny
+
+      String.starts_with?(down, "edit") ->
+        case Yoke.CLI.Editor.edit_text(draft, ext: ".md") do
+          {:ok, amended} when is_binary(amended) and amended != "" -> {:answer, amended}
+          _ -> :deny
+        end
+
+      String.starts_with?(down, "post") ->
+        :approve
+
+      true ->
+        :deny
+    end
   end
 
   @doc """

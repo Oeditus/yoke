@@ -1047,6 +1047,16 @@ defmodule Yoke.CLI.Repl do
     handle_input("/review ", session_pid, session_id)
   end
 
+  def handle_input("/resolve " <> args, session_pid, _session_id) do
+    Yoke.IssueResolve.run(args, session_pid)
+    :continue
+  end
+
+  def handle_input("/resolve", _session_pid, _session_id) do
+    IO.puts(Formatter.format_error(Yoke.IssueResolve.usage()))
+    :continue
+  end
+
   def handle_input("/commit " <> msg, _session_pid, _session_id) do
     msg = String.trim(msg)
 

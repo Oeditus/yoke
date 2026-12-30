@@ -71,6 +71,9 @@ defmodule Yoke.Interaction.Policy do
     # The interactive linter's apply/skip prompt. Denying means findings are
     # reported but never auto-applied, which is right for a CI run.
     "lint_fix" => "deny",
+    # `/resolve` issue comment confirmation prompt. Denying prevents unattended
+    # runs from posting comments or creating PRs without explicit opt-in.
+    "resolve_comment" => "deny",
     "allow_writes" => false,
     # External integration tools (e.g. Figma, Google Drive) are disabled in
     # headless CI runs unless explicitly opted in.

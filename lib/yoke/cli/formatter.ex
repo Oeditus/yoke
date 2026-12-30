@@ -169,6 +169,7 @@ defmodule Yoke.CLI.Formatter do
       #{cyan()}/provider [local|local-qwen|deepseek]#{reset()} Select generation provider atomically; show local/remote status
       #{cyan()}/ragex#{reset()}                  Mount first-class Ragex code analysis & refactoring MCP tools (@../ragex)
       #{cyan()}/reset#{reset()}                  Reset conversation context, history, and clear screen
+      #{cyan()}/resolve <issue> [--allow-ai]#{reset()} Investigate & resolve a GitHub issue (with AI-authorship gate, comment confirmation & PR)
       #{cyan()}/resume [id]#{reset()}            Resume a saved session (same as /session switch)
       #{cyan()}/review [queue|next|skip|patterns|<pr>]#{reset()} Interactive PR review, queue triage, atomic inline comments, living memory
       #{cyan()}/review_conversation [id]#{reset()} Review conversation history (current session or specific ID)

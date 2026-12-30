@@ -53,6 +53,7 @@ defmodule Yoke.Interaction do
           | :review_fix
           | :workflow_confirm
           | :lint_fix
+          | :resolve_comment
 
   @typedoc """
   A tool-permission answer, carrying the persistence level the user chose.
@@ -123,7 +124,8 @@ defmodule Yoke.Interaction do
       :tool_permission,
       :review_fix,
       :workflow_confirm,
-      :lint_fix
+      :lint_fix,
+      :resolve_comment
     ]
   end
 end
