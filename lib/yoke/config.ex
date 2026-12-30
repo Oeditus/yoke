@@ -154,7 +154,11 @@ defmodule Yoke.Config do
     # Allow `/resolve` to work on GitHub issues detected as AI-assistant-authored
     # without passing `--allow-ai`. When false (default), AI-authored issues are
     # closed as "not planned" with a comment requesting a human rewrite.
-    "allow_ai" => false
+    "allow_ai" => false,
+    # Validate final assistant responses (fenced code blocks) against the
+    # project's active language good practices before returning to the user.
+    # Bounded to one repair nudge per turn. Set to false to opt out.
+    "practices_validation_enabled" => true
   }
 
   @doc "Returns the configured project languages list or nil if auto-detection should be used."
@@ -294,6 +298,15 @@ defmodule Yoke.Config do
   @spec explicit_questions_enabled?(String.t()) :: boolean()
   def explicit_questions_enabled?(cwd \\ ".") do
     boolean_opt(load_config(cwd), "explicit_questions_enabled", true)
+  end
+
+  @doc "Returns true when final-response language practice validation is enabled (default: true, opt-out)."
+  @spec practices_validation_enabled?(String.t()) :: boolean()
+  def practices_validation_enabled?(cwd \\ ".") do
+    case Application.get_env(:yoke, :practices_validation_enabled) do
+      val when is_boolean(val) -> val
+      _ -> boolean_opt(load_config(cwd), "practices_validation_enabled", true)
+    end
   end
 
   @doc """

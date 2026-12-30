@@ -31,6 +31,10 @@ defmodule Yoke.Brain.Session do
   # `ask_question`. See `maybe_prompt_explicit_question/2`.
   @max_explicit_question_nudges 1
 
+  # Consecutive nudges allowed for one turn when the model's final response
+  # violates active language good practices. See `maybe_validate_practices/2`.
+  @max_practice_validation_nudges 1
+
   @default_system_prompt_body """
   You have access to tools for file operations, bash execution, skills, MCP servers (including Ragex code intelligence), Elixir evaluation, and interactive user questions (ask_question tool).
 
@@ -515,6 +519,13 @@ defmodule Yoke.Brain.Session do
       # the current turn. Reset when a user turn starts and when the turn completes.
       explicit_question_nudges: 0,
       explicit_questions_enabled: explicit_questions_enabled,
+      practice_validation_nudges: 0,
+      practices_validation_enabled:
+        Keyword.get(
+          opts,
+          :practices_validation_enabled,
+          Config.practices_validation_enabled?(cwd)
+        ),
       # Optional per-request completion-token cap, read from config
       # ("max_tokens") and forwarded to the DeepSeek API on each call.
       # `nil` means "not set" and the field is omitted from requests.
@@ -770,6 +781,7 @@ defmodule Yoke.Brain.Session do
       | plan_approved_for_turn: false,
         intent_continuations: 0,
         explicit_question_nudges: 0,
+        practice_validation_nudges: 0,
         retry_budget: nil,
         turn_started_at: System.monotonic_time(:millisecond),
         turn_phase: Yoke.SelfImprove.Router.classify_phase(expanded_text)
@@ -980,6 +992,7 @@ defmodule Yoke.Brain.Session do
         suppress_tools: false,
         intent_continuations: 0,
         explicit_question_nudges: 0,
+        practice_validation_nudges: 0,
         turn_history: []
     }
 
@@ -1793,6 +1806,7 @@ defmodule Yoke.Brain.Session do
         plan_approved_for_turn: false,
         intent_continuations: 0,
         explicit_question_nudges: 0,
+        practice_validation_nudges: 0,
         retry_budget: nil,
         turn_started_at: System.monotonic_time(:millisecond),
         turn_phase: Yoke.SelfImprove.Router.classify_phase(phase_text || "")
@@ -2927,8 +2941,54 @@ defmodule Yoke.Brain.Session do
 
       run_agent_loop(continued_state, state.max_tool_depth)
     else
+      maybe_validate_practices(state, response)
+    end
+  end
+
+  defp maybe_validate_practices(state, response) do
+    if practice_validation_nudge?(state) do
+      case Yoke.Practices.Validator.validate_response(response.content, state.cwd) do
+        {:violations, violations} ->
+          count = Map.get(state, :practice_validation_nudges, 0) + 1
+          response_text = response.content
+
+          Logger.warning(
+            "[Brain.Session] Response violated #{length(violations)} language practice(s) " <>
+              "(nudge #{count}/#{@max_practice_validation_nudges}). Requesting compliance revision."
+          )
+
+          notice = %{
+            "role" => "user",
+            "content" => Yoke.Practices.Validator.format_repair_notice(violations, state.cwd)
+          }
+
+          continued_state = %{
+            state
+            | messages:
+                state.messages ++
+                  [
+                    %{"role" => "assistant", "content" => response_text},
+                    notice
+                  ],
+              practice_validation_nudges: count
+          }
+
+          run_agent_loop(continued_state, state.max_tool_depth)
+
+        :ok ->
+          finish_text_response_turn(state, response)
+      end
+    else
       finish_text_response_turn(state, response)
     end
+  end
+
+  defp practice_validation_nudge?(state) do
+    Map.get(state, :practices_validation_enabled, true) and
+      not Map.has_key?(state, :review_context) and
+      not Map.get(state, :suppress_tools, false) and
+      not subagent_or_workflow_session?(state) and
+      Map.get(state, :practice_validation_nudges, 0) < @max_practice_validation_nudges
   end
 
   defp narrated_intent_continuation?(state, response) do
@@ -2957,7 +3017,8 @@ defmodule Yoke.Brain.Session do
         status: :idle,
         suppress_tools: false,
         intent_continuations: 0,
-        explicit_question_nudges: 0
+        explicit_question_nudges: 0,
+        practice_validation_nudges: 0
     }
 
     unless Map.has_key?(state, :review_context),

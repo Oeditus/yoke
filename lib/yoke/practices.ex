@@ -36,12 +36,16 @@ defmodule Yoke.Practices do
 
   @default_practices %{
     "elixir" => [
-      "Follow standard Mix project structure (`lib/`, `test/`, `config/`).",
-      "Use pattern matching in function heads rather than complex conditional branching.",
-      "Prefer the pipe operator `|>` for clear sequential data transformations.",
-      "Document public modules and functions using `@moduledoc` and `@doc`.",
-      "Keep functions small, pure, and explicit in error handling (`{:ok, result}` / `{:error, reason}`).",
-      "Write unit tests with `ExUnit` covering edge cases and boundary conditions."
+      "Follow standard Mix project structure (`lib/`, `test/`, `config/`), keep module namespaces aligned with the application name, and commit `mix.lock` for deterministic builds.",
+      "Prefer pattern matching in function heads and guards over deeply nested `if`/`cond`/`case` chains, and use the pipe operator `|>` for sequential data transformations of depth >= 2 (avoid piping a single call).",
+      "Follow Elixir's official code anti-pattern guidelines: avoid complex flattened `else` blocks in `with` statements (normalize errors in helper functions), avoid dynamic atom creation (`String.to_atom/1` on untrusted input; use `String.to_existing_atom/1` or string keys), and avoid boolean-flag obsession (prefer descriptive atoms or tagged tuples).",
+      "Follow Elixir's official process anti-pattern guidelines: do not wrap stateless utility logic in a `GenServer` (processes are for state, concurrency, or fault isolation, not code organization), always supervise long-lived processes under OTP supervisors, and keep `GenServer` callbacks non-blocking by offloading slow work to supervised `Task`s.",
+      "Follow Elixir's library guidelines: avoid compile-time global `Application.get_env/2` coupling in library modules; accept configuration options explicitly as function arguments with sensible defaults.",
+      "Avoid unnecessary macros when plain functions or structs suffice, and prevent compile-time dependency bloat by avoiding module-body evaluations that reference unrelated modules.",
+      "Handle expected errors explicitly with `{:ok, value}` / `{:error, reason}` tuples and reserve bang (`!`) functions and `raise` for programmer errors or truly exceptional boundary failures.",
+      "Document public modules and functions with `@moduledoc`, `@doc`, and accurate `@spec` typespecs so ExDoc and Dialyzer stay green.",
+      "Write deterministic `ExUnit` tests covering edge cases and failure paths, preferring pattern matching (`assert [a, b] = list`) and explicit stubs/temporary directories over network calls or global state.",
+      "Verify changes with `mix format --check-formatted`, `mix compile --warnings-as-errors`, `mix credo --strict`, `mix dialyzer` (when PLT is available), and `mix test` before reporting completion."
     ],
     "cure" => [
       "Follow standard Cure project structure (`Cure.toml`, `lib/`, `proofs/`, `test/`, `bench/`). Place standalone proof modules under `proofs/` (Cure's first-class `proof_paths` root; migrate legacy proofs with `cure migrate --proofs`) and declare `[entry]` in `Cure.toml` for runnable apps.",
@@ -56,39 +60,78 @@ defmodule Yoke.Practices do
       "NEVER write or run ad-hoc `python`/`python3` scratch scripts to parse, inspect, edit, or transform Cure code: use `cure_eval`, Cure's native `cure mcp` tools (`mcp_cure_parse_cure`, `mcp_cure_type_check_cure`, `mcp_cure_validate_syntax`, `mcp_cure_compile_cure`, `mcp_cure_get_proof_state`, `mcp_cure_try_tactic`, `mcp_cure_get_stdlib_docs`, `mcp_cure_get_syntax_help` — all allowed by default), `cure` CLI (`cure check`, `cure compile`, `cure fmt`, `cure fix`, `cure explain`, `cure doctor`), and Ragex MetaAST tools (`mcp_ragex_metaast_search`, `mcp_ragex_ast_search`, `mcp_ragex_edit_file`, `mcp_ragex_analyze_file`), which operate directly on Cure's native MetaAST."
     ],
     "python" => [
-      "Adhere to PEP 8 formatting guidelines and use type hints where feasible.",
-      "Use explicit exception handling instead of bare `except:` clauses.",
-      "Structure projects cleanly with virtual environments and standard dependency manifests (`pyproject.toml`).",
-      "Write docstrings for modules, classes, and public functions.",
-      "Prefer list/dict comprehensions over complex loops for readable data transformations."
+      "Consolidate project metadata, dependencies, and tool configuration (`[tool.ruff]`, `[tool.mypy]`, `[tool.pytest.ini_options]`) in `pyproject.toml` using a `src/` layout and isolated virtual environments (`uv` or `venv`).",
+      "Use modern Python 3.11+ type annotations everywhere: built-in generics (`list[str]`, `dict[str, int]`), PEP 604 unions (`T | None`), `collections.abc` (`Sequence`, `Mapping`, `Iterable`) for parameters, and `Protocol` / `TypedDict` / `dataclass(frozen=True, slots=True)` for structured contracts.",
+      "Avoid mutable default arguments (`def f(items=None):`), bare `except:` clauses, and silent exception swallowing; define domain-specific exception hierarchies and preserve tracebacks with `raise DomainError(...) from exc` (or use `contextlib.suppress` when ignoring a specific exception intentionally).",
+      "Manage files, locks, and network resources with context managers (`with`), prefer `pathlib.Path` over raw `os.path` string manipulation, and use parameterized queries / safe subprocess argument lists (`shell=False`) to prevent injection.",
+      "Keep functions small and cohesive; prefer clear comprehensions, generator expressions, and `itertools` over deeply nested imperative loops.",
+      "Use structured `logging` with lazy formatting (`logger.info(\"user %s\", uid)`) rather than `print` statements in library and production code.",
+      "Write docstrings for public modules, classes, and functions describing parameters, return values, and raised exceptions.",
+      "Verify changes with `ruff format --check`, `ruff check` (enabling `E`, `F`, `I`, `UP`, `B`, `SIM`), strict `mypy` (or `pyright`), and `pytest` covering edge and failure cases."
     ],
     "rust" => [
-      "Follow standard Cargo workspace layout (`src/main.rs` or `src/lib.rs`).",
-      "Leverage Rust's type system (`Option`, `Result`) for robust error handling without unwrap in production.",
-      "Keep scope of mutable borrows as narrow as possible.",
-      "Write doc tests and unit tests in a nested `tests` module."
+      "Follow standard Cargo workspace/crate layout (`src/lib.rs`, `src/main.rs`, `tests/`), adhere to Rust API Guidelines naming (`UpperCamelCase` types/traits, `snake_case` functions/modules, `SCREAMING_SNAKE_CASE` constants), and derive standard traits (`Debug`, `Clone`, `PartialEq`, `Eq`, `Hash`, `Default`) where appropriate.",
+      "Accept borrowed slices (`&[T]`, `&str`, `&Path`, `AsRef<Path>`) in function parameters instead of `&Vec<T>`, `&String`, or `&PathBuf`, and prefer `&self`/`&mut self` over taking ownership unless the method intentionally consumes the receiver.",
+      "Separate recoverable errors (`Result<T, E>`) from unrecoverable bugs (`panic!`): never call `.unwrap()` or `.expect()` in library code or fallible production paths; propagate errors with `?`.",
+      "Use `thiserror` for structured, matchable enum errors in libraries and `anyhow` (with `.context(...)`) for ergonomic application-level error propagation.",
+      "Design with ownership and borrowing rather than sprinkling `.clone()` to appease the borrow checker; keep mutable borrow scopes narrow and use interior mutability (`RefCell`, `Mutex`, `RwLock`) only when shared mutation is genuinely required.",
+      "Keep `unsafe` blocks minimal, isolated behind safe abstractions, and document every `unsafe` block with a `// SAFETY:` comment stating the exact upheld invariants.",
+      "Prefer iterator combinators, `matches!`, `Option`/`Result` combinators, and typestate/builder patterns over verbose manual loops or boolean flag arguments.",
+      "Write unit tests in `#[cfg(test)] mod tests`, doc tests on public APIs, and integration tests under `tests/`.",
+      "Verify changes with `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test` before reporting completion."
     ],
     "typescript" => [
-      "Maintain strict type safety and avoid `any` wherever possible.",
-      "Structure code into modular components with explicit interface declarations.",
-      "Handle async promises with clear `try/catch` or typed error boundaries.",
-      "Use consistent linting and formatting rules (ESLint, Prettier)."
+      "Enable strict compiler checks in `tsconfig.json`: `strict: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`, and `exactOptionalPropertyTypes: true` where supported.",
+      "Ban `any` in production code: use `unknown` for untrusted inputs and `catch (err: unknown)` blocks, narrowing values explicitly with type guards or runtime schema validators (Zod/Valibot) at system boundaries.",
+      "Model multi-state domains, API responses, and workflows with discriminated unions and compile-time exhaustiveness checks (`const _exhaustive: never = state;`) instead of optional-property bags.",
+      "Prefer `readonly` properties, `as const` assertions, and immutable updates (`toSorted`, `toReversed`, spread) to prevent aliasing bugs; avoid non-null assertions (`!`) and unsafe `as` casts.",
+      "Avoid `await` inside loops for independent async operations (use `Promise.all` / `Promise.allSettled`), always check `response.ok` on `fetch()` calls, and propagate `AbortSignal` for cancellation/timeouts.",
+      "Use `import type` for type-only imports to keep runtime bundles clean and avoid circular runtime dependencies.",
+      "Verify changes with `tsc --noEmit`, ESLint (with `@typescript-eslint`), Prettier (or Biome), and the project test runner (`vitest` / `jest` / `node --test`)."
     ],
     "javascript" => [
-      "Use modern ES6+ syntax (`const`/`let`, arrow functions, destructuring).",
-      "Keep functions small and single-purpose.",
-      "Validate inputs at system boundaries and handle asynchronous errors gracefully."
+      "Use modern ES2023+ syntax: default to `const` (never `var`), use `let` only for reassignment, prefer immutable array methods (`toSorted`, `toReversed`, `toSpliced`, `with`), and use strict equality (`===` / `!==`).",
+      "Handle async/await cleanly: avoid `await` inside loops for independent work (`Promise.all` / `Promise.allSettled`), never pass `async` callbacks to `Array.prototype.forEach`, and attach `AbortController` signals for cancellable I/O.",
+      "Validate `response.ok` on every `fetch()` call (`fetch` only rejects on network failures, not HTTP 4xx/5xx), use custom `Error` subclasses preserving `cause` (`new AppError(msg, { cause: err })`), and avoid empty `catch {}` blocks.",
+      "Guard against security pitfalls: validate untrusted payloads at boundaries, never use `eval` or `new Function`, and use `Map` or `Object.create(null)` when indexing dynamic user-supplied keys to prevent prototype pollution.",
+      "Keep functions small and single-purpose with early returns and explicit module exports (ESM).",
+      "Verify changes with ESLint (flat config with `no-await-in-loop` and promise rules), Prettier, and the project's test suite."
     ],
     "go" => [
-      "Follow standard Go project structure (`cmd/`, `pkg/`, `internal/`).",
-      "Handle error return values explicitly immediately after call sites.",
-      "Keep interfaces small and focused (prefer single-method interfaces where applicable)."
+      "Follow standard Go module layout (`cmd/`, `internal/`, `pkg/`), concise idiomatic naming without package-name stutter (`json.Encoder`, not `json.JSONEncoder`), and Effective Go / Google Go Style Guide conventions.",
+      "Check every returned `error` explicitly; wrap errors with context using `fmt.Errorf(\"action %s: %w\", id, err)`, keep error strings lowercase without trailing punctuation, prefix sentinel errors with `Err`, and inspect errors with `errors.Is` / `errors.As`.",
+      "Reserve `panic` strictly for truly unrecoverable programmer invariants or `Must*` startup helpers; library and request-handling code must return errors.",
+      "Accept `context.Context` as the first parameter of any blocking, I/O, or cancellable function; never store `Context` in a struct.",
+      "Never spawn a goroutine without a clear lifecycle and shutdown mechanism (`context.Context`, `errgroup.Group`, or closed done channel); specify channel directionality (`chan<-` / `<-chan`) in signatures and protect shared state explicitly.",
+      "Define small, consumer-side interfaces (often 1–2 methods) and accept interfaces while returning concrete types.",
+      "Write table-driven tests (`testing.T` with `t.Run` and `t.Helper()`), benchmarks where performance matters, and always test concurrent code under the race detector.",
+      "Verify changes with `gofmt`, `go vet ./...`, `golangci-lint run` (when configured), and `go test -race ./...`."
     ],
     "dart" => [
-      "Follow standard Dart/Flutter package layout (`pubspec.yaml`, `lib/`, `bin/`, `test/`).",
-      "Embrace sound null safety: avoid unnecessary `!` bang operators and handle nullable values explicitly.",
-      "Prefer `const` constructors and immutable `StatelessWidget` components in Flutter widget trees.",
-      "Run `dart format` and `dart analyze` (and `dart test` / `flutter test`) before reporting completion."
+      "Follow standard Dart/Flutter package layout (`pubspec.yaml`, `lib/`, `bin/`, `test/`, `analysis_options.yaml`) and Effective Dart naming (`UpperCamelCase` types, `lowerCamelCase` members/variables, `snake_case` files/packages).",
+      "Embrace sound null safety: keep types non-nullable by default, minimize the `!` null-assertion operator, prefer null-aware operators (`?.`, `??`, `??=`), and copy nullable fields to local `final` variables for flow-based type promotion.",
+      "Use `late` only when initialization before first read is structurally guaranteed (such as `late final` controllers initialized in `initState` and disposed in `dispose`); otherwise prefer nullable types with safe fallbacks.",
+      "In Flutter, prefer small immutable `StatelessWidget` classes with `const` constructors, `super.key`, and `required` named parameters; handle loading, error, and null data states explicitly in `FutureBuilder`/`StreamBuilder`.",
+      "Keep collections non-nullable with non-nullable elements (`List<T>`) by default, use collection-`if`/collection-`for` for clean declarative builders, and never leave `Future`s unawaited unintentionally.",
+      "Use Dart 3 sealed classes, records, and exhaustive `switch` expressions to model state and results cleanly without runtime casts.",
+      "Verify changes with `dart format --output=none --set-exit-if-changed .`, `dart analyze`, and `dart test` (or `flutter test`) before reporting completion."
+    ],
+    "c" => [
+      "Target modern C (C11/C17/C23) where supported: use `stdint.h` fixed-width types (`uint32_t`, `size_t`), `stdbool.h`, `nullptr` (C23) or `NULL`, and `[[nodiscard]]` / compiler attributes to catch ignored error returns.",
+      "Enforce spatial memory safety (SEI CERT C): never use `gets`, `strcpy`, `strcat`, or `sprintf`; always pass explicit buffer lengths (`snprintf`, bounded copies) and check return values for truncation.",
+      "Enforce temporal memory safety: initialize every variable and pointer at declaration, establish clear single-owner allocation/free semantics, nullify pointers after `free(ptr); ptr = NULL;`, and centralize cleanup via single-exit `goto cleanup;` blocks.",
+      "Guard against integer overflow before every allocation or buffer size computation (`n > SIZE_MAX / sizeof(*p)`), and avoid signed integer overflow and strict-aliasing undefined behavior.",
+      "Keep header interfaces minimal with include guards (`#ifndef` / `#pragma once`), mark internal functions and globals `static`, and mark read-only pointer parameters `const`.",
+      "Compile with strict warnings (`-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion`) and test routinely with sanitizers (`-fsanitize=address,undefined`) and static analyzers (`clang-tidy`, `cppcheck`)."
+    ],
+    "cpp" => [
+      "Follow the C++ Core Guidelines and modern C++20/C++23: rely on RAII for every resource (memory, files, locks, sockets) and never use raw owning `new`/`delete`.",
+      "Express ownership explicitly with smart pointers: default to `std::unique_ptr` (`std::make_unique`), use `std::shared_ptr` (`std::make_shared`) only for true shared ownership, break cycles with `std::weak_ptr`, and pass non-owning references (`T&`, `const T&`) or raw pointers (`T*`) for observation.",
+      "Pass contiguous sequences with `std::span<const T>` / `std::span<T>` and string slices with `std::string_view` instead of raw `(ptr, len)` pairs or unnecessary container copies.",
+      "Follow the Rule of Zero (prefer standard RAII members so compiler-generated special members suffice) or the Rule of Five when implementing a custom resource-owning class.",
+      "Use `const`, `constexpr`/`consteval`, `explicit` single-argument constructors, `override` on virtual overrides, `[[nodiscard]]` on fallible/pure functions, and C++20 concepts/`requires` clauses for template constraints.",
+      "Prefer `<ranges>`, standard algorithms, `std::optional`, `std::variant`, and `std::expected` (C++23) over raw loops, sentinel values, and unchecked unions.",
+      "Verify changes with `clang-format`, `clang-tidy`, strict warnings (`-Wall -Wextra -Werror`), unit tests (GoogleTest / Catch2), and AddressSanitizer + UndefinedBehaviorSanitizer (`-fsanitize=address,undefined`)."
     ],
     "java" => [
       "Follow the standard Maven/Gradle layout (`src/main/java`, `src/main/resources`, `src/test/java`).",
@@ -99,7 +142,7 @@ defmodule Yoke.Practices do
       "When modifying a DTO, entity, or service method signature, perform a full call-site sweep across the workspace (via symbol references or grep): update all callers across controllers, services, and tests in the same change set rather than in separate iterations.",
       "Always verify compilation before reporting completion: run `run_linter javac` (or `./mvnw test-compile -q` / `./gradlew testClasses -q`). Never mark a task complete if there are compilation errors in main or test sources.",
       "Maintain clean imports and zero warnings: remove all unused imports, avoid wildcard imports (`import foo.*`), and resolve any compiler or linter warnings before finishing.",
-      "Prefer small, focused methods with early returns over deeply nested conditionals.",
+      "Prefer small, focused methods with early returns over deeply nested conditionals, and leverage modern Java features (immutable `record` DTOs, `sealed` hierarchies, exhaustive pattern-matching `switch`, and `try`-with-resources).",
       "Document public classes and methods with Javadoc (`@param`, `@return`, `@throws`), keeping it accurate when behaviour changes.",
       "Use `Optional` for lookups that may legitimately return nothing, and throw a specific exception at the boundary when absence is an error.",
       "Do not swallow exceptions: catch only what can be handled and preserve the original cause when rethrowing.",
@@ -107,6 +150,57 @@ defmodule Yoke.Practices do
       "Annotate transactional service methods explicitly (`@Transactional`) rather than relying on implicit request-scoped transactions.",
       "Write JUnit tests with AssertJ assertions, covering boundary conditions and failure paths as well as the happy path.",
       "When editing an existing method, change only that method's body and leave its annotations, signature, and return type untouched."
+    ],
+    "kotlin" => [
+      "Follow official Kotlin coding conventions: `PascalCase` classes/objects, `camelCase` functions/properties, `UPPER_SNAKE_CASE` constants, leading-underscore backing properties (`_items` / `items`), and no wildcard imports.",
+      "Default to immutability: prefer `val` over `var`, read-only collections (`List`, `Map`, `Set`) in public APIs, and `data class` / `value class` for domain models.",
+      "Respect null safety: avoid the non-null assertion operator (`!!`), use safe calls (`?.`) and Elvis (`?:`) cleanly, check nullable booleans explicitly (`if (flag == true)`), and guard Java platform types at interop boundaries.",
+      "Model closed state hierarchies and results with `sealed interface` / `sealed class` and exhaustive `when` expressions (without a catch-all `else` branch).",
+      "Enforce structured concurrency with coroutines: never use `GlobalScope`, inject `CoroutineDispatcher`s rather than hardcoding `Dispatchers.IO`, never swallow `CancellationException`, and remove redundant `suspend` modifiers.",
+      "Keep functions concise with expression bodies for simple one-liners, scoped functions (`let`, `apply`, `also`) used sparingly for clarity, and explicit visibility modifiers on public APIs.",
+      "Verify changes with `./gradlew detekt`, `ktlintCheck` (when configured), and `./gradlew test` (including `kotlinx-coroutines-test` for coroutine code)."
+    ],
+    "ruby" => [
+      "Start every Ruby source file with `# frozen_string_literal: true` to reduce allocations and prevent accidental in-place string mutation.",
+      "Follow the Ruby Style Guide and modern Ruby 3+ idioms: prefer keyword arguments for multi-parameter methods, safe navigation (`&.`), hash value omission (`{ name: }`), pattern matching (`case ... in`), and `Data.define` for immutable value objects.",
+      "Handle exceptions precisely: never rescue `Exception`, avoid bare `rescue`, order `rescue` clauses from most specific to least specific, prefer `raise` with meaningful custom error subclasses, and avoid swallowing failures silently.",
+      "Keep classes and methods small with guard clauses and early returns; prefer composition and small modules over deep inheritance hierarchies or monkey-patching core classes.",
+      "Validate and sanitize external inputs, use parameterized queries (ActiveRecord / Sequel), and pass argument arrays to `Open3` / `system` instead of shell-interpolated strings.",
+      "Write clear, isolated unit tests (`RSpec` or `Minitest`) covering edge cases and failure paths without relying on external network services.",
+      "Verify changes with `bundle exec rubocop` and the project's test suite (`bundle exec rspec` or `bundle exec rake test`)."
+    ],
+    "php" => [
+      "Declare `declare(strict_types=1);` on the first line after `<?php` in every file, and target modern PHP 8.3/8.4+ with explicit parameter, property, and return type declarations.",
+      "Follow PER Coding Style (PER-CS, successor to PSR-12) and PSR-4 autoloading namespaces matching directory structure.",
+      "Prefer immutability and strong domain modeling: use `final readonly class` with constructor property promotion for DTOs/value objects, native backed `enum` types instead of magic strings/constants, `match` expressions, and `#[Override]` on overridden methods.",
+      "Avoid untyped arrays for structured domain data where DTOs or typed collections fit; document generic shapes (`@param list<User>`, `@return array<string, int>`) for static analyzers.",
+      "Handle errors with domain-specific exceptions rather than error suppression (`@`) or returning `false`/`null` ambiguously; use prepared statements (PDO / Doctrine) and proper output escaping at all boundaries.",
+      "Verify changes with `vendor/bin/php-cs-fixer fix --dry-run --diff` (PER-CS), `vendor/bin/phpstan analyse --level=8` (or level 9 / Psalm), and `vendor/bin/phpunit` (or Pest)."
+    ],
+    "csharp" => [
+      "Follow official Microsoft .NET / C# coding conventions: file-scoped namespaces, C# language keywords (`string`, `int`, `bool`) over BCL aliases, `PascalCase` types/methods/properties, `_camelCase` private fields, `camelCase` locals/parameters, and `I`-prefixed interfaces.",
+      "Enable `<Nullable>enable</Nullable>` across projects: keep reference types non-nullable by default, avoid suppressing warnings with `!` (null-forgiving operator), and validate public boundary inputs with `ArgumentNullException.ThrowIfNull`.",
+      "Follow async/await discipline: suffix async methods with `Async`, never use `async void` outside top-level event handlers, never block on tasks with `.Result` or `.Wait()`, avoid wrapping I/O in `Task.Run`, and use `.ConfigureAwait(false)` in reusable libraries.",
+      "Propagate `CancellationToken cancellationToken = default` as the final parameter of async methods, pass it down every downstream call, and never swallow `OperationCanceledException`.",
+      "Prefer immutable `record` / `readonly struct` types for DTOs and value objects, pattern matching, and `using` declarations for all `IDisposable` / `IAsyncDisposable` resources.",
+      "Verify changes with `dotnet format --verify-no-changes`, `dotnet build --warnaserror` (with .NET analyzers enabled), and `dotnet test`."
+    ],
+    "swift" => [
+      "Follow the Swift API Design Guidelines: name functions and argument labels for clarity at the call site, keep types `UpperCamelCase` and members `lowerCamelCase`, and omit needless words.",
+      "Prefer value types (`struct`, `enum`) with `let` immutable properties over reference types (`class`); make classes `final` unless designed for inheritance and isolate shared mutable state inside `actor`s.",
+      "Embrace Swift 6 strict concurrency: ensure data crossing concurrency boundaries conforms to `Sendable`, mark UI state/view models `@MainActor`, annotate async callbacks `@Sendable`, and avoid `@unchecked Sendable` unless synchronized manually with locks.",
+      "Prefer structured concurrency (`async let`, `withThrowingTaskGroup`) over unstructured `Task.detached`, and check `Task.isCancelled` / `try Task.checkCancellation()` in long-running work.",
+      "Handle errors cleanly with `Sendable` `Error` enums and typed throws (`throws(MyError)`) where callers benefit from exhaustiveness; avoid force-unwrapping (`!`) and `try!` in production code.",
+      "Verify changes with `swift build` (treating concurrency/compiler warnings strictly), `swift test`, and `swift-format` / SwiftLint when configured."
+    ],
+    "zig" => [
+      "Follow the official Zig style guide: `TitleCase` for types and type-returning functions, `camelCase` for functions/methods, `snake_case` for variables/parameters/namespaces, 4-space indentation, same-line `{`, and trailing commas on multiline lists.",
+      "Pass `allocator: std.mem.Allocator` explicitly to every function that allocates heap memory; never hide global allocators in library code, and pair every allocation immediately with `defer` or `errdefer` to prevent leaks on early error returns.",
+      "Choose the right allocator for the workload (`std.heap.GeneralPurposeAllocator` or `std.testing.allocator` to catch leaks in debug/tests, `ArenaAllocator` for request/batch lifetimes, `FixedBufferAllocator` for bounded stack buffers).",
+      "Treat errors as explicit values via narrow error sets (`!T`): propagate with `try`, recover explicitly with `catch |err| switch (err) { ... }`, and avoid `catch unreachable` unless invariants are proven.",
+      "Use `comptime` and first-class `type` parameters for generics and compile-time validation (`comptime assert(...)`) instead of preprocessor-style workarounds; use slices (`[]const T`, `[]T`) rather than raw pointer-plus-length pairs.",
+      "Avoid shadowing and unused variables (silence intentional discards with `_ = value;`) and avoid redundant type suffixes like `Value`, `Data`, or `Manager`.",
+      "Verify changes with `zig fmt --check .`, `zig build`, and `zig build test` (using `std.testing.allocator` to verify zero memory leaks)."
     ]
   }
 
@@ -718,13 +812,41 @@ defmodule Yoke.Practices do
     end
   end
 
+  @doc """
+  Returns the effective practice items for `language` in `cwd`, merging any
+  saved global/local `.lmml` practices with the built-in defaults so the model
+  is always instructed with language-specific best practices even before
+  running `/practices` onboarding.
+  """
+  @spec effective_practices(String.t(), String.t(), keyword()) :: [String.t()]
+  def effective_practices(language, cwd \\ ".", opts \\ []) do
+    lang_slug = sanitize_language(language)
+    loaded = load_practices(lang_slug, cwd, opts)
+
+    defaults =
+      if Map.has_key?(@default_practices, lang_slug),
+        do: default_practices_for(lang_slug),
+        else: []
+
+    base_items = Enum.uniq(loaded.items ++ defaults)
+
+    case lang_slug do
+      "java" -> enrich_java_practices(cwd, base_items)
+      "cure" -> enrich_cure_practices(cwd, base_items)
+      _ -> base_items
+    end
+  end
+
   @doc "Builds prompt preamble text containing language good practices for `cwd`."
   def build_preamble(cwd \\ ".", opts \\ []) do
     languages = Keyword.get(opts, :languages) || project_languages(cwd)
 
     practices_blocks =
       languages
-      |> Enum.map(&load_practices(&1, cwd, opts))
+      |> Enum.map(fn lang ->
+        lang_slug = sanitize_language(lang)
+        %{language: lang_slug, items: effective_practices(lang_slug, cwd, opts)}
+      end)
       |> Enum.reject(fn p -> Enum.empty?(p.items) end)
 
     if Enum.empty?(practices_blocks) do
@@ -733,21 +855,7 @@ defmodule Yoke.Practices do
       block_text =
         Enum.map_join(practices_blocks, "\n\n", fn p ->
           lang_title = String.capitalize(p.language)
-          items = p.items
-
-          items =
-            case p.language do
-              "java" ->
-                enrich_java_practices(cwd, items)
-
-              "cure" ->
-                enrich_cure_practices(cwd, items)
-
-              _ ->
-                items
-            end
-
-          items_text = Enum.map_join(items, "\n", fn item -> "- #{item}" end)
+          items_text = Enum.map_join(p.items, "\n", fn item -> "- #{item}" end)
           "### Good Practices for #{lang_title}\n#{items_text}"
         end)
 

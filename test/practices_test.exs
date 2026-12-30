@@ -306,4 +306,22 @@ defmodule Yoke.PracticesTest do
     assert preamble =~ "Always verify compilation of both main and test sources"
     assert preamble =~ "update all callers (controllers and test classes)"
   end
+
+  test "every supported language has comprehensive language-specific default practices" do
+    languages = ~w(
+      elixir cure python rust typescript javascript go dart
+      c cpp java kotlin ruby php csharp swift zig
+    )
+
+    for lang <- languages do
+      items = Practices.default_practices_for(lang)
+      assert is_list(items), "expected list of practices for #{lang}"
+
+      assert length(items) >= 6,
+             "expected >= 6 comprehensive practices for #{lang}, got #{length(items)}"
+
+      refute Enum.any?(items, &String.contains?(&1, "for #{lang}.")),
+             "#{lang} fell back to generic placeholder practices"
+    end
+  end
 end
