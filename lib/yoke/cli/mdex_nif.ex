@@ -29,11 +29,19 @@ defmodule Yoke.CLI.MdexNif do
 
   nif_source_path =
     if @escript_build? do
+      app_priv =
+        try do
+          Application.app_dir(:mdex_native, "priv/native")
+        rescue
+          ArgumentError -> nil
+        end
+
       candidates =
         [
-          Application.app_dir(:mdex_native, "priv/native"),
+          app_priv,
           Path.join([Mix.Project.build_path(), "lib", "mdex_native", "priv", "native"])
         ]
+        |> Enum.reject(&is_nil/1)
         |> Enum.uniq()
         |> Enum.filter(&File.dir?/1)
 
