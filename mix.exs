@@ -74,6 +74,7 @@ defmodule Yoke.MixProject do
     [
       {:req, "~> 0.7"},
       {:marcli, "~> 0.3"},
+      {:mdex_pure, "~> 0.1"},
       md_dep(),
       {:lmml, "~> 0.3"},
       {:makeup_elixir, ">= 0.0.0", optional: true},

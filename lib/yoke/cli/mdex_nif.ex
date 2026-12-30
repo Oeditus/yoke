@@ -155,8 +155,8 @@ defmodule Yoke.CLI.MdexNif do
       :persistent_term.get(@persistent_key, nil) == false ->
         false
 
-      # `mdex >= 0.16` ships pure-Elixir `mdex_core` (`MDEx.Parser`) with no NIF dependency.
-      Code.ensure_loaded?(MDEx.Parser) ->
+      # `mdex >= 0.16` with `mdex_pure` runs a pure-Elixir parser with no NIF dependency.
+      Code.ensure_loaded?(MDExPure) ->
         true
 
       :code.is_loaded(MDExNative.Native) != false ->
@@ -186,9 +186,12 @@ defmodule Yoke.CLI.MdexNif do
   end
 
   defp nif_callable? do
-    function_exported?(MDExNative.Native, :text_to_anchor, 1) and
+    if function_exported?(MDExNative.Native, :text_to_anchor, 1) do
       # credo:disable-for-next-line
       is_binary(apply(MDExNative.Native, :text_to_anchor, ["ok"]))
+    else
+      false
+    end
   rescue
     _ -> false
   catch
