@@ -356,10 +356,7 @@ defmodule Yoke.Interaction.TTY do
         :deny
 
       String.starts_with?(down, "edit") ->
-        case Yoke.CLI.Editor.edit_text(draft, ext: ".md") do
-          {:ok, amended} when is_binary(amended) and amended != "" -> {:answer, amended}
-          _ -> :deny
-        end
+        edit_draft_in_editor(draft)
 
       String.starts_with?(down, "post") ->
         :approve
@@ -380,10 +377,7 @@ defmodule Yoke.Interaction.TTY do
         :approve
 
       String.starts_with?(down, "edit") ->
-        case Yoke.CLI.Editor.edit_text(draft, ext: ".md") do
-          {:ok, amended} when is_binary(amended) and amended != "" -> {:answer, amended}
-          _ -> :deny
-        end
+        edit_draft_in_editor(draft)
 
       String.starts_with?(down, "drop") or String.starts_with?(down, "post") ->
         {:answer, draft}
@@ -391,6 +385,28 @@ defmodule Yoke.Interaction.TTY do
       true ->
         :deny
     end
+  end
+
+  defp edit_draft_in_editor(draft) do
+    Spinner.with_paused(fn ->
+      case Yoke.CLI.Editor.edit_text(draft,
+             ext: ".md",
+             on_before: &restore_cooked_tty/0
+           ) do
+        {:ok, amended} when is_binary(amended) and amended != "" -> {:answer, amended}
+        _ -> :deny
+      end
+    end)
+  end
+
+  defp restore_cooked_tty do
+    if IO.ANSI.enabled?() do
+      _ = System.cmd("stty", ["sane"], stderr_to_stdout: true)
+    end
+
+    :ok
+  rescue
+    _ -> :ok
   end
 
   @doc """

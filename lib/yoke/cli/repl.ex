@@ -1739,13 +1739,38 @@ defmodule Yoke.CLI.Repl do
 
   def handle_input("/config toggle " <> key, session_pid, _session_id) do
     k = String.trim(key)
-    cfg = Yoke.Config.load_config()
-    current = Map.get(cfg, k, true)
-    new_val = not current
-    persist_local(k, new_val, "Toggled config setting '#{k}' to #{new_val}")
+    defaults = Yoke.Config.defaults()
 
-    if k == "explicit_questions_enabled" and is_pid(session_pid) do
-      Yoke.Brain.Session.set_explicit_questions(session_pid, new_val)
+    toggleable_keys =
+      defaults
+      |> Enum.filter(fn {_k, v} -> is_boolean(v) end)
+      |> Enum.map(fn {name, _} -> name end)
+      |> Enum.sort()
+
+    case Map.fetch(defaults, k) do
+      {:ok, default_val} when is_boolean(default_val) ->
+        cfg = Yoke.Config.load_config()
+        current = if is_boolean(Map.get(cfg, k)), do: Map.get(cfg, k), else: default_val
+        new_val = not current
+        persist_local(k, new_val, "Toggled config setting '#{k}' to #{new_val}")
+
+        if k == "explicit_questions_enabled" and is_pid(session_pid) do
+          Yoke.Brain.Session.set_explicit_questions(session_pid, new_val)
+        end
+
+      {:ok, _non_boolean} ->
+        IO.puts(
+          Formatter.format_error(
+            "Config setting '#{k}' is not a boolean toggle. Valid toggleable keys: #{Enum.join(toggleable_keys, ", ")}"
+          )
+        )
+
+      :error ->
+        IO.puts(
+          Formatter.format_error(
+            "Unknown config setting '#{k}'. Valid toggleable keys: #{Enum.join(toggleable_keys, ", ")}"
+          )
+        )
     end
 
     :continue

@@ -545,6 +545,7 @@ defmodule Yoke.Plugin.DefaultTools do
          :ok <- validate_js_ts_write(path, content),
          :ok <- validate_ruby_write(path, content),
          :ok <- validate_cpp_write(path, content),
+         :ok <- validate_dart_write(path, content),
          :ok <- validate_cure_write(path, content),
          :ok <- path |> Path.dirname() |> File.mkdir_p(),
          :ok <- File.write(path, content) do
@@ -1427,6 +1428,51 @@ defmodule Yoke.Plugin.DefaultTools do
 
   defp local_cpp_include?(content) when is_binary(content) do
     Regex.match?(~r/^\s*#\s*include\s+"/m, content)
+  end
+
+  defp validate_dart_write(path, content) do
+    if Path.extname(path) == ".dart" do
+      cond do
+        Code.ensure_loaded?(Metastatic.Adapters.Dart) and
+            Metastatic.Adapters.Dart.available?() ->
+          validate_dart_via_metastatic(path, content)
+
+        Code.ensure_loaded?(Ragex.Editor.Validators.Dart) ->
+          validate_dart_via_ragex(path, content)
+
+        true ->
+          :ok
+      end
+    else
+      :ok
+    end
+  rescue
+    _ -> :ok
+  end
+
+  defp validate_dart_via_metastatic(path, content) do
+    case Metastatic.Adapters.Dart.parse(content) do
+      {:ok, _ast} ->
+        :ok
+
+      {:error, reason} when is_binary(reason) ->
+        if String.contains?(reason, "unavailable") or String.contains?(reason, "not found") do
+          :ok
+        else
+          {:error, "Dart syntax error for '#{path}': #{reason}"}
+        end
+    end
+  end
+
+  defp validate_dart_via_ragex(path, content) do
+    # credo:disable-for-lines:2
+    with {:error, [_ | _] = errors} <-
+           apply(Ragex.Editor.Validators.Dart, :validate, [content, [path: path]]),
+         %{message: message} <- Enum.find(errors, &(Map.get(&1, :severity) == :error)) do
+      {:error, "Dart validation error for '#{path}': #{message}"}
+    else
+      _ -> :ok
+    end
   end
 
   defp cpp_missing_header_error?(message) when is_binary(message) do

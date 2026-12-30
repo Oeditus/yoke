@@ -530,6 +530,8 @@ defmodule Yoke.PRReview.Markdown do
       ext when ext in [".java"] -> "java"
       ext when ext in [".cpp", ".cxx", ".cc", ".hpp", ".hxx", ".ipp", ".hh"] -> "cpp"
       ext when ext in [".c", ".h"] -> "c"
+      ext when ext in [".dart"] -> "dart"
+      ext when ext in [".cure"] -> "cure"
       ext when ext in [".lfe"] -> "lisp"
       ext when ext in [".hs", ".lhs"] -> "haskell"
       ext when ext in [".json"] -> "json"

@@ -81,9 +81,7 @@ defmodule Yoke.Validation.JSON do
     missing =
       Enum.filter(required, fn req ->
         req_str = to_string(req)
-
-        not Map.has_key?(arguments, req_str) and
-          not Map.has_key?(arguments, String.to_atom(req_str))
+        not has_string_or_existing_atom_key?(arguments, req_str)
       end)
 
     if missing == [] do
@@ -98,7 +96,7 @@ defmodule Yoke.Validation.JSON do
 
     Enum.reduce_while(arguments, :ok, fn {k, v}, _acc ->
       k_str = to_string(k)
-      prop_schema = Map.get(props, k_str) || Map.get(props, String.to_atom(k_str))
+      prop_schema = get_string_or_existing_atom(props, k_str)
 
       if prop_schema do
         case validate_property_type(prop_schema, v) do
@@ -106,9 +104,36 @@ defmodule Yoke.Validation.JSON do
           {:error, reason} -> {:halt, {:error, "Invalid argument '#{k_str}': #{reason}"}}
         end
       else
-        :ok
+        {:cont, :ok}
       end
     end)
+  end
+
+  defp has_string_or_existing_atom_key?(map, key_str) do
+    Map.has_key?(map, key_str) or
+      case safe_existing_atom(key_str) do
+        {:ok, atom} -> Map.has_key?(map, atom)
+        :error -> false
+      end
+  end
+
+  defp get_string_or_existing_atom(map, key_str) do
+    case Map.fetch(map, key_str) do
+      {:ok, val} ->
+        val
+
+      :error ->
+        case safe_existing_atom(key_str) do
+          {:ok, atom} -> Map.get(map, atom)
+          :error -> nil
+        end
+    end
+  end
+
+  defp safe_existing_atom(str) when is_binary(str) do
+    {:ok, String.to_existing_atom(str)}
+  rescue
+    ArgumentError -> :error
   end
 
   defp validate_property_type(prop_schema, value) when is_map(prop_schema) do

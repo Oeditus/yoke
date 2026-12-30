@@ -214,10 +214,14 @@ defmodule Yoke.IssueResolveTest do
           author: "someone"
         )
 
+      {:ok, dirty_flag} = Agent.start_link(fn -> false end)
+
       {runner, log_agent} =
         recording_runner(%{
           "gh_issue_view" => {issue_json, 0},
-          "git_dirty" => {" M lib/foo.ex\n", 0},
+          "git_dirty_fn" => fn ->
+            if Agent.get(dirty_flag, & &1), do: {" M lib/foo.ex\n", 0}, else: {"", 0}
+          end,
           "git_commits_ahead" => {"1\n", 0},
           "gh_pr_create" => {"https://github.com/Oeditus/yoke/pull/200\n", 0}
         })
@@ -225,6 +229,8 @@ defmodule Yoke.IssueResolveTest do
       Process.put(:resolve_test_answer, :approve)
 
       resolve_fn = fn _pid, _prompt ->
+        Agent.update(dirty_flag, fn _ -> true end)
+
         {:ok,
          %{
            content: """
@@ -506,6 +512,63 @@ defmodule Yoke.IssueResolveTest do
       refute Enum.any?(calls, fn {cmd, args} -> cmd == "git" and List.first(args) == "push" end)
       refute Enum.any?(calls, fn {cmd, args} -> cmd == "gh" and List.first(args) == "pr" end)
     end
+
+    test "refuses to run when working tree already has uncommitted changes", %{
+      workspace: workspace
+    } do
+      issue_json =
+        encode_issue_json(
+          number: 105,
+          title: "Dirty tree test",
+          body: "Reproducible bug.",
+          author: "human-dev"
+        )
+
+      {runner, _} =
+        recording_runner(%{
+          "gh_issue_view" => {issue_json, 0},
+          "git_dirty" => {" M unrelated.ex\n", 0}
+        })
+
+      chat_fn = fn _msgs, _tools, _opts ->
+        {:ok, %{content: ~s({"ai_generated": false, "confidence": "high", "reason": "human"})}}
+      end
+
+      assert {:error, reason} =
+               IssueResolve.run("105", nil,
+                 cwd: workspace,
+                 cmd_runner: runner,
+                 chat_fn: chat_fn,
+                 resolve_fn: fn _, _ -> flunk("should not start resolution on dirty tree") end,
+                 io_puts: fn _ -> :ok end
+               )
+
+      assert reason =~ "uncommitted changes"
+    end
+  end
+
+  describe "CLI subcommand integration" do
+    test "Main.subcommands/0 exposes resolve as implemented" do
+      spec = Yoke.CLI.Main.subcommands()["resolve"]
+      assert spec == %{module: Yoke.IssueResolve, fun: :cli_resolve, status: :implemented}
+    end
+
+    test "cli_resolve/1 handles --help and usage errors" do
+      help_out =
+        ExUnit.CaptureIO.capture_io(fn -> assert IssueResolve.cli_resolve(["--help"]) == 0 end)
+
+      assert help_out =~ "Usage: yoke resolve"
+
+      err_out =
+        ExUnit.CaptureIO.capture_io(fn -> assert IssueResolve.cli_resolve(["--bogus"]) == 2 end)
+
+      assert err_out =~ "Unknown or malformed option"
+
+      missing_out =
+        ExUnit.CaptureIO.capture_io(fn -> assert IssueResolve.cli_resolve([]) == 2 end)
+
+      assert missing_out =~ "Usage: /resolve"
+    end
   end
 
   describe "Interaction and Help integration" do
@@ -614,7 +677,10 @@ defmodule Yoke.IssueResolveTest do
           {"Deleted branch\n", 0}
 
         {"git", ["status", "--short"]} ->
-          Map.get(overrides, "git_dirty", {"", 0})
+          case Map.get(overrides, "git_dirty_fn") do
+            fun when is_function(fun, 0) -> fun.()
+            _ -> Map.get(overrides, "git_dirty", {"", 0})
+          end
 
         {"git", ["add", "."]} ->
           {"", 0}

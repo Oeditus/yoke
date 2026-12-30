@@ -183,15 +183,16 @@ defmodule Yoke.TaskEngine.JobManager do
           end
 
         log_lines =
-          if File.exists?(info.log_file) do
-            info.log_file
-            |> File.read!()
-            |> String.split(~r/\r?\n/)
-            |> Enum.reject(&(&1 == ""))
-            |> Enum.take(-tail)
-            |> Enum.join("\n")
-          else
-            "(no output yet)"
+          case File.read(info.log_file) do
+            {:ok, content} ->
+              content
+              |> String.split(~r/\r?\n/)
+              |> Enum.reject(&(&1 == ""))
+              |> Enum.take(-tail)
+              |> Enum.join("\n")
+
+            {:error, _} ->
+              "(no output yet)"
           end
 
         output = """

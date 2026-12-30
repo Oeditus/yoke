@@ -39,18 +39,21 @@ defmodule Yoke.Linter.Fixer do
   def propose_fix(%Finding{} = finding, cwd \\ ".", provider_opts \\ []) do
     full_path = Path.expand(finding.file, cwd)
 
-    if File.exists?(full_path) do
-      content = File.read!(full_path)
+    case File.read(full_path) do
+      {:ok, content} ->
+        case try_mechanical_fix(finding, full_path, content) do
+          {:ok, patch} ->
+            {:ok, patch}
 
-      case try_mechanical_fix(finding, full_path, content) do
-        {:ok, patch} ->
-          {:ok, patch}
+          :no_mechanical_fix ->
+            try_llm_fix(finding, full_path, content, Keyword.put(provider_opts, :cwd, cwd))
+        end
 
-        :no_mechanical_fix ->
-          try_llm_fix(finding, full_path, content, Keyword.put(provider_opts, :cwd, cwd))
-      end
-    else
-      {:error, "File does not exist: #{finding.file}"}
+      {:error, :enoent} ->
+        {:error, "File does not exist: #{finding.file}"}
+
+      {:error, reason} ->
+        {:error, "Failed to read #{finding.file}: #{inspect(reason)}"}
     end
   end
 
@@ -64,24 +67,30 @@ defmodule Yoke.Linter.Fixer do
       File.write!(full_path, new_text)
       :ok
     else
-      lines = File.read!(full_path) |> String.split("\n")
-      total = length(lines)
-      s_idx = max(0, patch.start_line - 1)
+      case File.read(full_path) do
+        {:ok, existing} ->
+          lines = String.split(existing, "\n")
+          total = length(lines)
+          s_idx = max(0, patch.start_line - 1)
 
-      e_idx =
-        if patch.end_line == :all do
-          total - 1
-        else
-          min(total - 1, patch.end_line - 1)
-        end
+          e_idx =
+            if patch.end_line == :all do
+              total - 1
+            else
+              min(total - 1, patch.end_line - 1)
+            end
 
-      before_lines = Enum.take(lines, s_idx)
-      after_lines = Enum.drop(lines, e_idx + 1)
-      replacement_lines = String.split(new_text, "\n")
+          before_lines = Enum.take(lines, s_idx)
+          after_lines = Enum.drop(lines, e_idx + 1)
+          replacement_lines = String.split(new_text, "\n")
 
-      final_content = Enum.join(before_lines ++ replacement_lines ++ after_lines, "\n")
-      File.write!(full_path, final_content)
-      :ok
+          final_content = Enum.join(before_lines ++ replacement_lines ++ after_lines, "\n")
+          File.write!(full_path, final_content)
+          :ok
+
+        {:error, reason} ->
+          {:error, "Failed to read #{full_path}: #{inspect(reason)}"}
+      end
     end
   rescue
     e -> {:error, "Failed to apply patch: #{Exception.message(e)}"}

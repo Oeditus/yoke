@@ -12,7 +12,7 @@ defmodule Yoke.Linter do
         name: "metacredo",
         aliases: ["meta_credo", "meta-credo"],
         description:
-          "Cross-language static analysis via MetaCredo (~70 security, warning, design, readability, and refactoring checks across Elixir, Go, JS/TS, Rust, Python, Ruby, C++, etc.)",
+          "Cross-language static analysis via MetaCredo (~70 security, warning, design, readability, and refactoring checks across Elixir, Go, JS/TS, Rust, Python, Ruby, C++, Dart, etc.)",
         docs: "https://hexdocs.pm/metacredo"
       },
       %{
@@ -83,6 +83,12 @@ defmodule Yoke.Linter do
         aliases: ["go_vet", "golang"],
         description: "Go static analysis and vet checks (via go vet ./...)",
         docs: "https://pkg.go.dev/cmd/vet"
+      },
+      %{
+        name: "dart",
+        aliases: ["dart_analyze", "flutter"],
+        description: "Dart & Flutter static analysis (via dart analyze)",
+        docs: "https://dart.dev/tools/dart-analyze"
       },
       %{
         name: "cure",
@@ -220,6 +226,7 @@ defmodule Yoke.Linter do
       t when t in ["cargo", "cargo_check", "rust"] -> "cargo"
       t when t in ["clippy", "cargo_clippy"] -> "clippy"
       t when t in ["go", "go_vet", "golang"] -> "go"
+      t when t in ["dart", "dart_analyze", "flutter"] -> "dart"
       t when t in ["cure", "cure_all"] -> "cure"
       t when t in ["cure_ast", "cure-ast"] -> "cure_ast"
       t when t in ["cure_check", "cure-check"] -> "cure_check"
@@ -251,6 +258,10 @@ defmodule Yoke.Linter do
         not File.exists?(Path.join(cwd, "mix.exs")) and
             File.exists?(Path.join(cwd, "go.mod")) ->
           ["go"]
+
+        not File.exists?(Path.join(cwd, "mix.exs")) and
+            File.exists?(Path.join(cwd, "pubspec.yaml")) ->
+          ["dart"]
 
         not File.exists?(Path.join(cwd, "mix.exs")) and
             (Yoke.Cure.Compiler.has_manifest?(cwd) or
@@ -294,6 +305,10 @@ defmodule Yoke.Linter do
 
   defp run_single_tool("go", rest, cwd) do
     exec_go(["vet", "./..." | filter_target_args(rest)], cwd)
+  end
+
+  defp run_single_tool("dart", rest, cwd) do
+    exec_dart(["analyze" | filter_target_args(rest)], cwd)
   end
 
   defp run_single_tool("metacredo", rest, cwd) do
@@ -565,6 +580,29 @@ defmodule Yoke.Linter do
     end
   rescue
     e -> {:error, "Failed to run go: #{Exception.message(e)}"}
+  end
+
+  defp exec_dart(args, cwd) do
+    cond do
+      not File.exists?(Path.join(cwd, "pubspec.yaml")) ->
+        {:error, "No pubspec.yaml found in #{cwd}."}
+
+      not is_binary(System.find_executable("dart")) ->
+        {:error, "dart executable not found on PATH."}
+
+      true ->
+        case System.cmd("dart", args, cd: cwd, stderr_to_stdout: true) do
+          {output, 0} ->
+            if String.trim(output) == "",
+              do: {:ok, "dart analyze succeeded (0 issues)."},
+              else: {:ok, output}
+
+          {output, _code} ->
+            {:error, output}
+        end
+    end
+  rescue
+    e -> {:error, "Failed to run dart: #{Exception.message(e)}"}
   end
 
   defp exec_metacredo(rest, cwd) do

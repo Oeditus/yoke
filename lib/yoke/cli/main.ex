@@ -29,6 +29,7 @@ defmodule Yoke.CLI.Main do
     "run" => %{module: Yoke.CLI.CI, fun: :run_workflow, status: :implemented},
     "audit" => %{module: Yoke.CLI.CI, fun: :audit, status: :implemented},
     "fix" => %{module: Yoke.CLI.Fix, fun: :fix, status: :implemented},
+    "resolve" => %{module: Yoke.IssueResolve, fun: :cli_resolve, status: :implemented},
     "rag" => %{module: Yoke.CLI.CI, fun: :rag, status: :implemented},
     "report" => %{module: Yoke.CLI.Report, fun: :report, status: :implemented},
     "cloud" => %{module: Yoke.CLI.Cloud, fun: :cloud, status: :implemented},
@@ -480,6 +481,7 @@ defmodule Yoke.CLI.Main do
     SUBCOMMANDS:
       yoke fix [options] ["<cmd>"]   Replay the last terminal command, analyse the
                                      failure, and plan a fix (see `yoke fix --help`)
+      yoke resolve <issue> [--allow-ai]  Triage and resolve a GitHub issue with PR creation
       yoke review|lint|describe|run   CI code review, linting, description, workflows
       yoke audit                     Emit the AI Guard audit trail as a CI artifact
       yoke rag                       Query the Ragex knowledge graph

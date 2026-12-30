@@ -452,7 +452,8 @@ defmodule Yoke.LineEditorTest do
       # shortest unambiguous prefix that resolves to "/review".
       assert {:ok, "/review"} = LineEditor.tab_complete("/rev")
       assert {:ok, "/checkpoint"} = LineEditor.tab_complete("/ch")
-      assert {:ok, "/plugins"} = LineEditor.tab_complete("/pl")
+      assert {:ambiguous, ["/plan", "/plugins"]} = LineEditor.tab_complete("/pl")
+      assert {:ok, "/plugins"} = LineEditor.tab_complete("/plu")
     end
 
     test "extends to the common prefix when ambiguous but extendable" do

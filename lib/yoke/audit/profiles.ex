@@ -327,6 +327,28 @@ defmodule Yoke.Audit.Profiles do
       ],
       lockfiles: ["CMakeLists.txt", "meson.build"],
       gate_detector: :task_runners
+    },
+    "dart" => %{
+      source_globs: ["lib/**/*.dart", "bin/**/*.dart"],
+      test_globs: ["test/**/*_test.dart"],
+      test_mapping: %{from: "lib/", to: "test/", suffix: "_test.dart"},
+      inline_test_regex: nil,
+      tools: [
+        %{
+          key: :formatter,
+          label: "Formatter (dart format)",
+          files: [],
+          builtin: true
+        },
+        %{
+          key: :linter,
+          label: "Analyzer (dart analyze / analysis_options.yaml)",
+          files: ["analysis_options.yaml"],
+          builtin: true
+        }
+      ],
+      lockfiles: ["pubspec.lock"],
+      gate_detector: :task_runners
     }
   }
 

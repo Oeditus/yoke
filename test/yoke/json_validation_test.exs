@@ -20,4 +20,22 @@ defmodule Yoke.Validation.JSONTest do
 
     assert {:error, _} = JSON.validate_arguments(schema, %{"path" => 123})
   end
+
+  test "validate_arguments/2 tolerates unknown extra keys without crashing or creating atoms" do
+    schema = %{
+      "type" => "object",
+      "properties" => %{"path" => %{"type" => "string"}},
+      "required" => ["path"]
+    }
+
+    novel_key = "never_seen_extra_key_#{System.unique_integer([:positive])}"
+
+    assert :ok =
+             JSON.validate_arguments(schema, %{
+               "path" => "lib/app.ex",
+               novel_key => "extra_value"
+             })
+
+    assert_raise ArgumentError, fn -> String.to_existing_atom(novel_key) end
+  end
 end

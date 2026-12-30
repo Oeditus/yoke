@@ -52,10 +52,9 @@ defmodule Yoke.PRReview.Patterns do
   def load_patterns(cwd \\ ".") do
     path = patterns_path(cwd)
 
-    if File.exists?(path) do
-      parse_markdown(File.read!(path))
-    else
-      []
+    case File.read(path) do
+      {:ok, content} -> parse_markdown(content)
+      {:error, _} -> []
     end
   end
 
@@ -133,7 +132,12 @@ defmodule Yoke.PRReview.Patterns do
   defp do_record_finding(finding, pr_ref, cwd) do
     ensure_patterns_file(cwd)
     path = patterns_path(cwd)
-    content = File.read!(path)
+
+    content =
+      case File.read(path) do
+        {:ok, text} -> text
+        {:error, _} -> ""
+      end
 
     title = Map.get(finding, :title, "Unspecified Issue") |> to_string() |> String.trim()
     desc = Map.get(finding, :description, "") |> to_string() |> String.trim()

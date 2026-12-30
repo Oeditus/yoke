@@ -38,7 +38,7 @@ defmodule Yoke.CLI.MdexNifTest do
       assert :ok == MdexNif.extract_and_register(app_dir, nif_name, gz_payload)
       assert File.read!(Path.join([app_dir, "priv", "native", nif_name])) == payload
       assert File.dir?(ebin_dir)
-      assert Application.app_dir(:mdex_native) == app_dir
+      assert String.to_charlist(ebin_dir) in :code.get_path()
     end
   end
 

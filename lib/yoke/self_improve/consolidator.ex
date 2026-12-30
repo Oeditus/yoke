@@ -41,7 +41,14 @@ defmodule Yoke.SelfImprove.Consolidator do
             {:lesson, item["content"]}
 
           kind ->
-            {String.to_atom(kind), item["content"]}
+            safe_kind =
+              try do
+                String.to_existing_atom(to_string(kind))
+              rescue
+                ArgumentError -> to_string(kind)
+              end
+
+            {safe_kind, item["content"]}
         end
       end)
 
@@ -82,7 +89,11 @@ defmodule Yoke.SelfImprove.Consolidator do
   @doc "Reads `.yoke/briefing.md` if it exists, or returns `nil`."
   def read_briefing(cwd \\ ".") do
     path = briefing_path(cwd)
-    if File.exists?(path), do: File.read!(path), else: nil
+
+    case File.read(path) do
+      {:ok, content} -> content
+      {:error, _} -> nil
+    end
   end
 
   defp write_briefing(report, cwd) do

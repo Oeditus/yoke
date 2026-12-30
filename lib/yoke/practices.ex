@@ -30,7 +30,8 @@ defmodule Yoke.Practices do
     "php" => ["composer.json", "*.php"],
     "csharp" => ["*.csproj", "*.cs"],
     "swift" => ["Package.swift", "*.swift"],
-    "zig" => ["build.zig", "*.zig"]
+    "zig" => ["build.zig", "*.zig"],
+    "dart" => ["pubspec.yaml", "*.dart"]
   }
 
   @default_practices %{
@@ -82,6 +83,12 @@ defmodule Yoke.Practices do
       "Follow standard Go project structure (`cmd/`, `pkg/`, `internal/`).",
       "Handle error return values explicitly immediately after call sites.",
       "Keep interfaces small and focused (prefer single-method interfaces where applicable)."
+    ],
+    "dart" => [
+      "Follow standard Dart/Flutter package layout (`pubspec.yaml`, `lib/`, `bin/`, `test/`).",
+      "Embrace sound null safety: avoid unnecessary `!` bang operators and handle nullable values explicitly.",
+      "Prefer `const` constructors and immutable `StatelessWidget` components in Flutter widget trees.",
+      "Run `dart format` and `dart analyze` (and `dart test` / `flutter test`) before reporting completion."
     ],
     "java" => [
       "Follow the standard Maven/Gradle layout (`src/main/java`, `src/main/resources`, `src/test/java`).",

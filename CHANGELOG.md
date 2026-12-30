@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.42.0] - 2026-12-30
+
+### Added
+
+- **`/resolve` command for GitHub issue triage and resolution**: Added `Yoke.IssueResolve` and the `/resolve <issue> [--allow-ai]` slash command accepting full GitHub/GHE issue URLs, `owner/repo#number`, `#number`, or bare issue numbers. Detects AI-authored issues via bot/attribution heuristics and LLM classification, closing them as `"not planned"` with a human-rewrite request unless `--allow-ai` is passed or `allow_ai: true` is configured in `.yoke/config.json` or `~/.yoke/config.json` (`Yoke.Config.allow_ai?/1`). Investigates and resolves issues on a new branch (or rejects them as not reproducible), confirms and allows amending the drafted GitHub comment via the new `:resolve_comment` `Yoke.Interaction` kind before posting, and pushes the branch and opens a PR referencing the original issue.
+- **Pre-review AI-generated PR description check in `/review`**: Extended `Yoke.PRReview.detect_pr/2` and `Yoke.PRReview.Context` to capture PR title, body, and bot authorship, and added `Yoke.PRReview.AIDescription` plus the `:pr_ai_description` `Yoke.Interaction` kind. Before starting a PR code review, `/review` checks whether the PR description appears to be fully AI-generated and prompts the user to either continue the review, drop a comment requesting a human rewrite (with optional `$EDITOR` or inline amendment) and stop, or cancel.
+- **Dart & Flutter support aligned with `ragex` `~> 0.51` and `metastatic` `0.48.1`**: Bumped the `ragex` dependency floor in `mix.exs`, added Dart syntax validation on `write_file`/`edit_file` (`Metastatic.Adapters.Dart` / `Ragex.Editor.Validators.Dart`), Dart language detection and default practices in `Yoke.Practices`, Dart audit profile in `Yoke.Audit.Profiles`, `dart analyze` support in `Yoke.Linter`, and `.dart`/`.cure` fence inference in `Yoke.PRReview.Markdown`.
+- **Top-level `yoke resolve` CLI subcommand**: Exposed `Yoke.IssueResolve.cli_resolve/1` via `Yoke.CLI.Main`.
+
+### Fixed
+
+- **JSON tool argument validation & safe atom lookups**: Fixed `Yoke.Validation.JSON.check_properties/2` returning bare `:ok` instead of `{:cont, :ok}` inside `Enum.reduce_while/3` on extra tool arguments, and replaced dynamic `String.to_atom/1` calls with safe `String.to_existing_atom/1` in `Yoke.Validation.JSON` and `Yoke.SelfImprove.Consolidator`.
+- **Safe `/config toggle` validation and REPL completion parity**: Validated `/config toggle <key>` against boolean keys in `Yoke.Config.defaults/0`, added all 29 missing slash commands to `Yoke.CLI.LineEditor` tab completions with a static parity test, replaced unsafe runtime `File.read!/1` calls, restored cooked TTY mode around `$EDITOR` in `Yoke.Interaction.TTY`, and guarded `/resolve` against dirty working trees.
+
 ## [0.41.1] - 2026-12-29
 
 ### Changed

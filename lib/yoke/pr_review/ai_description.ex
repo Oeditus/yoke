@@ -9,11 +9,11 @@ defmodule Yoke.PRReview.AIDescription do
   amendment), or cancel the review.
   """
 
-  alias Yoke.Brain.Session
+  alias Yoke.AIAuthorship
   alias Yoke.CLI.Formatter
+  alias Yoke.CLI.Spinner
   alias Yoke.Client.DeepSeekAPI
   alias Yoke.Interaction
-  alias Yoke.Json
   alias Yoke.PRReview
 
   @type verdict :: %{
@@ -21,31 +21,6 @@ defmodule Yoke.PRReview.AIDescription do
           confidence: String.t(),
           reason: String.t()
         }
-
-  @ai_bot_logins MapSet.new([
-                   "copilot",
-                   "copilot[bot]",
-                   "github-copilot[bot]",
-                   "devin-ai-integration[bot]",
-                   "claude[bot]",
-                   "claude-code[bot]",
-                   "codex[bot]",
-                   "openai-codex[bot]",
-                   "sweep-ai[bot]",
-                   "coderabbitai[bot]",
-                   "codiumai[bot]",
-                   "cursor[bot]",
-                   "aider[bot]",
-                   "ai-agent[bot]"
-                 ])
-
-  @ai_signature_patterns [
-    ~r/\bgenerated\s+(?:with|by)\s+(?:claude(?:\s+code)?|chatgpt|gpt-\d|copilot|cursor|aider|codex|devin|gemini|an?\s+ai\b)/i,
-    ~r/\bco-authored-by:\s*(?:claude|copilot|chatgpt|codex|cursor|devin|gemini)\b/i,
-    ~r/\bcreated\s+by\s+(?:an?\s+ai\s+assistant|claude(?:\s+code)?|devin|copilot|codex)\b/i,
-    ~r/\bwritten\s+by\s+(?:an?\s+ai\s+assistant|claude(?:\s+code)?|chatgpt)\b/i,
-    ~r/\x{1F916}\s*generated\s+(?:with|by)\b/iu
-  ]
 
   @default_rewrite_comment """
   This PR description reads like it was ghostwritten in its entirety by an LLM rather than the person who intends to own the diff. Before we spend human review cycles deciphering synthetic prose, could a human being please rewrite the description in plain human language—stating what actually changed, why it was needed, and how it was verified? Thanks.
@@ -74,8 +49,13 @@ defmodule Yoke.PRReview.AIDescription do
       :continue
     else
       io_puts = Keyword.get(opts, :io_puts, &IO.puts/1)
-      provider_opts = provider_options_for(session_pid)
-      verdict = analyze(ctx, provider_opts, opts)
+      provider_opts = AIAuthorship.provider_options_for(session_pid)
+
+      verdict =
+        Spinner.run(
+          fn -> analyze(ctx, provider_opts, opts) end,
+          title: "Analyzing PR ##{ctx.pr_number} description authorship…"
+        )
 
       if verdict.full_ai do
         prompt_user_for_ai_description(ctx, verdict, io_puts, opts)
@@ -109,23 +89,12 @@ defmodule Yoke.PRReview.AIDescription do
   @spec heuristic_check(map()) :: {:full_ai, String.t()} | :unknown
   def heuristic_check(ctx) do
     author = to_string(Map.get(ctx, :pr_author) || "")
-    author_down = String.downcase(author)
     author_is_bot = Map.get(ctx, :pr_author_is_bot, false) == true
     text = "#{Map.get(ctx, :pr_title) || ""}\n#{Map.get(ctx, :pr_body) || ""}"
 
-    cond do
-      MapSet.member?(@ai_bot_logins, author_down) ->
-        {:full_ai, "PR author '#{author}' is a known AI assistant account"}
-
-      author_is_bot and
-          String.contains?(author_down, ["ai", "copilot", "claude", "gpt", "devin", "codex"]) ->
-        {:full_ai, "PR author '#{author}' is an AI bot account"}
-
-      Enum.any?(@ai_signature_patterns, &Regex.match?(&1, text)) ->
-        {:full_ai, "PR description contains an explicit AI-generation attribution"}
-
-      true ->
-        :unknown
+    case AIAuthorship.heuristic_check(author, author_is_bot, text, "PR") do
+      {:ai, reason} -> {:full_ai, reason}
+      :unknown -> :unknown
     end
   end
 
@@ -171,33 +140,10 @@ defmodule Yoke.PRReview.AIDescription do
   @doc false
   @spec parse_verdict(String.t()) :: verdict()
   def parse_verdict(content) when is_binary(content) do
-    json_str = extract_json_object(content)
+    %{detected: detected, confidence: confidence, reason: reason} =
+      AIAuthorship.parse_classification(content, "full_ai")
 
-    case Json.decode(json_str) do
-      {:ok, %{"full_ai" => full_ai?} = map} when is_boolean(full_ai?) ->
-        confidence =
-          map
-          |> Map.get("confidence", "medium")
-          |> to_string()
-          |> String.downcase()
-
-        reason =
-          map
-          |> Map.get("reason", "classified by model")
-          |> to_string()
-          |> String.trim()
-
-        effective_full_ai? = full_ai? and confidence in ["high", "medium"]
-
-        %{
-          full_ai: effective_full_ai?,
-          confidence: confidence,
-          reason: if(reason == "", do: "classified by model", else: reason)
-        }
-
-      _ ->
-        %{full_ai: false, confidence: "low", reason: "inconclusive classification output"}
-    end
+    %{full_ai: detected, confidence: confidence, reason: reason}
   end
 
   defp prompt_user_for_ai_description(ctx, verdict, io_puts, opts) do
@@ -270,30 +216,7 @@ defmodule Yoke.PRReview.AIDescription do
     end
   end
 
-  defp provider_options_for(pid) when is_pid(pid) do
-    Session.provider_options(pid)
-  catch
-    :exit, _ -> []
-  end
-
-  defp provider_options_for(_), do: []
-
   defp blank?(nil), do: true
   defp blank?(str) when is_binary(str), do: String.trim(str) == ""
   defp blank?(_), do: true
-
-  defp extract_json_object(content) do
-    trimmed = String.trim(content)
-
-    case Regex.run(~r/```(?:json)?\s*\n(.*?)\n```/s, trimmed) do
-      [_, inner] ->
-        String.trim(inner)
-
-      _ ->
-        case Regex.run(~r/\{.*\}/s, trimmed) do
-          [obj] -> obj
-          _ -> trimmed
-        end
-    end
-  end
 end

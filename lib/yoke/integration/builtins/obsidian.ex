@@ -201,14 +201,19 @@ defmodule Yoke.Integration.Builtins.Obsidian do
             {:halt, acc}
           else
             rel = Path.relative_to(abs_path, vault)
-            content = File.read!(abs_path)
 
-            if String.contains?(String.downcase(rel), needle) or
-                 String.contains?(String.downcase(content), needle) do
-              snippet = extract_snippet(content, needle)
-              {:cont, [%{path: rel, snippet: snippet} | acc]}
-            else
-              {:cont, acc}
+            case File.read(abs_path) do
+              {:ok, content} ->
+                if String.contains?(String.downcase(rel), needle) or
+                     String.contains?(String.downcase(content), needle) do
+                  snippet = extract_snippet(content, needle)
+                  {:cont, [%{path: rel, snippet: snippet} | acc]}
+                else
+                  {:cont, acc}
+                end
+
+              {:error, _} ->
+                {:cont, acc}
             end
           end
         end)
@@ -241,16 +246,23 @@ defmodule Yoke.Integration.Builtins.Obsidian do
         |> list_markdown_files()
         |> Enum.flat_map(fn abs_path ->
           rel = Path.relative_to(abs_path, vault)
-          content = File.read!(abs_path)
 
-          linked? =
-            Regex.scan(link_regex, content)
-            |> Enum.any?(fn [_, target] ->
-              norm = target |> String.trim() |> String.trim_trailing(".md") |> String.downcase()
-              norm == stem or norm == rel_no_ext or Path.basename(norm) == stem
-            end)
+          case File.read(abs_path) do
+            {:ok, content} ->
+              linked? =
+                Regex.scan(link_regex, content)
+                |> Enum.any?(fn [_, target] ->
+                  norm =
+                    target |> String.trim() |> String.trim_trailing(".md") |> String.downcase()
 
-          if linked?, do: [rel], else: []
+                  norm == stem or norm == rel_no_ext or Path.basename(norm) == stem
+                end)
+
+              if linked?, do: [rel], else: []
+
+            {:error, _} ->
+              []
+          end
         end)
 
       encode_json(%{note: note, count: length(hits), backlinks: hits})
@@ -262,12 +274,17 @@ defmodule Yoke.Integration.Builtins.Obsidian do
       vault
       |> list_markdown_files()
       |> Enum.reduce(%{}, fn abs_path, acc ->
-        content = File.read!(abs_path)
-        tags = extract_tags(content)
+        case File.read(abs_path) do
+          {:ok, content} ->
+            tags = extract_tags(content)
 
-        Enum.reduce(tags, acc, fn tag, inner ->
-          Map.update(inner, tag, 1, &(&1 + 1))
-        end)
+            Enum.reduce(tags, acc, fn tag, inner ->
+              Map.update(inner, tag, 1, &(&1 + 1))
+            end)
+
+          {:error, _} ->
+            acc
+        end
       end)
       |> Enum.sort_by(fn {tag, count} -> {-count, tag} end)
       |> Enum.map(fn {tag, count} -> %{tag: tag, count: count} end)
@@ -307,7 +324,12 @@ defmodule Yoke.Integration.Builtins.Obsidian do
          {:ok, abs_path} <- confine_write_path(vault, raw_path) do
       File.mkdir_p!(Path.dirname(abs_path))
 
-      existing = if File.regular?(abs_path), do: File.read!(abs_path), else: ""
+      existing =
+        case File.read(abs_path) do
+          {:ok, text} -> text
+          {:error, _} -> ""
+        end
+
       separator = if existing == "" or String.ends_with?(existing, "\n"), do: "", else: "\n"
       File.write!(abs_path, existing <> separator <> content)
 

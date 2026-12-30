@@ -19,7 +19,9 @@ defmodule Yoke.IssueResolve do
        and create a Pull Request referencing the original issue.
   """
 
+  alias Yoke.AIAuthorship
   alias Yoke.Brain.Session
+  alias Yoke.Brain.SessionSupervisor
   alias Yoke.CLI.Formatter
   alias Yoke.Client.DeepSeekAPI
   alias Yoke.Config
@@ -59,31 +61,6 @@ defmodule Yoke.IssueResolve do
           pr_body: String.t()
         }
 
-  @ai_bot_logins MapSet.new([
-                   "copilot",
-                   "copilot[bot]",
-                   "github-copilot[bot]",
-                   "devin-ai-integration[bot]",
-                   "claude[bot]",
-                   "claude-code[bot]",
-                   "codex[bot]",
-                   "openai-codex[bot]",
-                   "sweep-ai[bot]",
-                   "coderabbitai[bot]",
-                   "codiumai[bot]",
-                   "cursor[bot]",
-                   "aider[bot]",
-                   "ai-agent[bot]"
-                 ])
-
-  @ai_signature_patterns [
-    ~r/\bgenerated\s+(?:with|by)\s+(?:claude(?:\s+code)?|chatgpt|gpt-\d|copilot|cursor|aider|codex|devin|gemini|an?\s+ai\b)/i,
-    ~r/\bco-authored-by:\s*(?:claude|copilot|chatgpt|codex|cursor|devin|gemini)\b/i,
-    ~r/\bcreated\s+by\s+(?:an?\s+ai\s+assistant|claude(?:\s+code)?|devin|copilot|codex)\b/i,
-    ~r/\bwritten\s+by\s+(?:an?\s+ai\s+assistant|claude(?:\s+code)?|chatgpt)\b/i,
-    ~r/\x{1F916}\s*generated\s+(?:with|by)\b/iu
-  ]
-
   @ai_rejection_comment """
   This issue appears to have been created by an AI assistant and is being closed as not planned.
 
@@ -94,6 +71,83 @@ defmodule Yoke.IssueResolve do
   @spec usage() :: String.t()
   def usage do
     "Usage: /resolve <issue-url | owner/repo#number | #number | number> [--allow-ai]"
+  end
+
+  @doc "CLI usage text for `yoke resolve`."
+  @spec cli_usage() :: String.t()
+  def cli_usage do
+    """
+    Usage: yoke resolve <issue-url | owner/repo#number | #number | number> [--allow-ai] [--provider <name>]
+
+    Fetches a GitHub issue, checks whether it was created by an AI assistant,
+    and either closes it as "not planned" (unless --allow-ai is given or
+    allow_ai: true is set in project or global config) or resolves it on a new
+    branch, confirms the issue comment, posts it, and opens a PR.
+    """
+  end
+
+  @doc """
+  Top-level CLI entry point invoked by `Yoke.CLI.Main` for `yoke resolve`.
+  Returns a POSIX exit code (`0` on success, `2` on usage error, `1` on failure).
+  """
+  @spec cli_resolve([String.t()]) :: non_neg_integer()
+  def cli_resolve(args) when is_list(args) do
+    {opts, rest, invalid} =
+      OptionParser.parse(args,
+        strict: [allow_ai: :boolean, help: :boolean, provider: :string],
+        aliases: [h: :help]
+      )
+
+    cond do
+      opts[:help] ->
+        IO.puts(cli_usage())
+        0
+
+      invalid != [] ->
+        bad = Enum.map_join(invalid, ", ", fn {flag, _} -> flag end)
+        IO.puts(Formatter.format_error("Unknown or malformed option(s): #{bad}"))
+        IO.puts(cli_usage())
+        2
+
+      true ->
+        raw =
+          rest
+          |> Kernel.++(if opts[:allow_ai], do: ["--allow-ai"], else: [])
+          |> Enum.join(" ")
+
+        case parse_args(raw) do
+          {:error, reason} ->
+            IO.puts(Formatter.format_error(reason))
+            2
+
+          {:ok, _parsed} ->
+            run_cli_with_session(raw, opts)
+        end
+    end
+  end
+
+  defp run_cli_with_session(raw, opts) do
+    cwd = File.cwd!()
+    session_id = "resolve-#{System.unique_integer([:positive])}"
+
+    session_opts =
+      [id: session_id, cwd: cwd] ++ if(opts[:provider], do: [provider: opts[:provider]], else: [])
+
+    case SessionSupervisor.start_session(session_opts) do
+      {:ok, session_pid} ->
+        try do
+          case run(raw, session_pid, cwd: cwd) do
+            {:ok, _} -> 0
+            {:error, _} -> 1
+          end
+        after
+          _ = SessionSupervisor.stop_session(session_pid)
+        end
+
+      {:error, reason} ->
+        IO.puts(Formatter.format_error("Failed to start Yoke session: #{inspect(reason)}"))
+        1
+    end
   end
 
   @doc "Returns the standard GitHub comment posted when closing an AI-authored issue."
@@ -194,7 +248,7 @@ defmodule Yoke.IssueResolve do
          {:ok, issue} <- fetch_issue(parsed, opts) do
       io_puts.(Formatter.format_info("Fetched issue #{format_issue_id(issue)}: #{issue.title}"))
 
-      provider_opts = provider_options_for(session_pid)
+      provider_opts = AIAuthorship.provider_options_for(session_pid)
       verdict = detect_ai_issue(issue, provider_opts, opts)
       allow_ai? = Keyword.get(opts, :allow_ai, parsed.allow_ai or Config.allow_ai?(cwd))
 
@@ -250,6 +304,7 @@ defmodule Yoke.IssueResolve do
     io_puts = Keyword.get(opts, :io_puts, &IO.puts/1)
 
     with :ok <- ensure_git_repo(cwd, opts),
+         :ok <- ensure_clean_working_tree(cwd, opts),
          base_branch = default_base_branch(cwd, opts),
          original_branch = current_branch(cwd, opts),
          {:ok, branch} <- prepare_fix_branch(issue, cwd, opts),
@@ -428,7 +483,7 @@ defmodule Yoke.IssueResolve do
     pr_body = ensure_issue_reference(resolution.pr_body, issue)
 
     base_args =
-      if is_binary(base_branch) and base_branch != "" do
+      if base_branch != "" do
         clean_base = String.replace_prefix(base_branch, "origin/", "")
         ["--base", clean_base]
       else
@@ -481,23 +536,8 @@ defmodule Yoke.IssueResolve do
   @doc false
   @spec heuristic_ai_check(issue()) :: {:ai, String.t()} | :unknown
   def heuristic_ai_check(issue) do
-    author_down = String.downcase(issue.author || "")
     text = "#{issue.title}\n#{issue.body}"
-
-    cond do
-      MapSet.member?(@ai_bot_logins, author_down) ->
-        {:ai, "author '#{issue.author}' is a known AI assistant account"}
-
-      issue.author_is_bot and
-          String.contains?(author_down, ["ai", "copilot", "claude", "gpt", "devin", "codex"]) ->
-        {:ai, "author '#{issue.author}' is an AI bot account"}
-
-      Enum.any?(@ai_signature_patterns, &Regex.match?(&1, text)) ->
-        {:ai, "issue body contains an explicit AI-generation attribution"}
-
-      true ->
-        :unknown
-    end
+    AIAuthorship.heuristic_check(issue.author || "", issue.author_is_bot == true, text, "issue")
   end
 
   defp llm_ai_check(issue, provider_opts, opts) do
@@ -542,34 +582,10 @@ defmodule Yoke.IssueResolve do
   @doc false
   @spec parse_ai_verdict(String.t()) :: ai_verdict()
   def parse_ai_verdict(content) when is_binary(content) do
-    json_str = extract_json_object(content)
+    %{detected: detected, confidence: confidence, reason: reason} =
+      AIAuthorship.parse_classification(content, "ai_generated")
 
-    case Json.decode(json_str) do
-      {:ok, %{"ai_generated" => ai?} = map} when is_boolean(ai?) ->
-        confidence =
-          map
-          |> Map.get("confidence", "medium")
-          |> to_string()
-          |> String.downcase()
-
-        reason =
-          map
-          |> Map.get("reason", "classified by model")
-          |> to_string()
-          |> String.trim()
-
-        # Require at least medium confidence to treat an issue as AI-generated
-        effective_ai? = ai? and confidence in ["high", "medium"]
-
-        %{
-          ai_generated: effective_ai?,
-          confidence: confidence,
-          reason: if(reason == "", do: "classified by model", else: reason)
-        }
-
-      _ ->
-        %{ai_generated: false, confidence: "low", reason: "inconclusive classification output"}
-    end
+    %{ai_generated: detected, confidence: confidence, reason: reason}
   end
 
   # ---------------------------------------------------------------------
@@ -820,12 +836,21 @@ defmodule Yoke.IssueResolve do
   end
 
   defp maybe_cleanup_empty_branch(branch, original_branch, cwd, opts) do
-    if is_binary(original_branch) and original_branch != "" and original_branch != branch and
+    if original_branch != "" and original_branch != branch and
          not working_tree_dirty?(cwd, opts) and
          not commits_ahead?(branch, original_branch, cwd, opts) do
       _ = run_cmd("git", ["checkout", original_branch], Keyword.put(opts, :cwd, cwd))
       _ = run_cmd("git", ["branch", "-d", branch], Keyword.put(opts, :cwd, cwd))
       :ok
+    else
+      :ok
+    end
+  end
+
+  defp ensure_clean_working_tree(cwd, opts) do
+    if working_tree_dirty?(cwd, opts) do
+      {:error,
+       "Working tree has uncommitted changes. Commit or stash your local edits before running `/resolve` so they are not bundled into the fix PR."}
     else
       :ok
     end
@@ -876,7 +901,7 @@ defmodule Yoke.IssueResolve do
 
   defp commits_ahead?(branch, original_branch, cwd, opts) do
     range =
-      if is_binary(original_branch) and original_branch != "" and original_branch != branch do
+      if original_branch != "" and original_branch != branch do
         "#{original_branch}..#{branch}"
       else
         "HEAD~1..HEAD"
@@ -922,14 +947,6 @@ defmodule Yoke.IssueResolve do
         {:error, "Unexpected issue resolution result: #{inspect(other)}"}
     end
   end
-
-  defp provider_options_for(pid) when is_pid(pid) do
-    Session.provider_options(pid)
-  catch
-    :exit, _ -> []
-  end
-
-  defp provider_options_for(_), do: []
 
   defp check_gh_available(opts) do
     if Keyword.has_key?(opts, :cmd_runner) do
@@ -1046,21 +1063,6 @@ defmodule Yoke.IssueResolve do
         end
 
       if base == "", do: ref, else: "#{base}\n\n#{ref}"
-    end
-  end
-
-  defp extract_json_object(content) do
-    trimmed = String.trim(content)
-
-    case Regex.run(~r/```(?:json)?\s*\n(.*?)\n```/s, trimmed) do
-      [_, inner] ->
-        String.trim(inner)
-
-      _ ->
-        case Regex.run(~r/\{.*\}/s, trimmed) do
-          [obj] -> obj
-          _ -> trimmed
-        end
     end
   end
 

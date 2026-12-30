@@ -135,11 +135,17 @@ defmodule Yoke.CLI.MdexNif do
     File.mkdir_p!(ebin_dir)
     :ok = EscriptAsset.atomic_extract(nif_path, nif_gz)
 
-    unless Application.app_dir(:mdex_native) == app_dir do
+    unless current_mdex_native_dir() == app_dir do
       :code.add_patha(String.to_charlist(ebin_dir))
     end
 
     :ok
+  end
+
+  defp current_mdex_native_dir do
+    Application.app_dir(:mdex_native)
+  rescue
+    ArgumentError -> nil
   end
 
   defp detect_availability do
@@ -148,6 +154,10 @@ defmodule Yoke.CLI.MdexNif do
     cond do
       :persistent_term.get(@persistent_key, nil) == false ->
         false
+
+      # `mdex >= 0.16` ships pure-Elixir `mdex_core` (`MDEx.Parser`) with no NIF dependency.
+      Code.ensure_loaded?(MDEx.Parser) ->
+        true
 
       :code.is_loaded(MDExNative.Native) != false ->
         nif_callable?()
@@ -177,7 +187,8 @@ defmodule Yoke.CLI.MdexNif do
 
   defp nif_callable? do
     function_exported?(MDExNative.Native, :text_to_anchor, 1) and
-      is_binary(MDExNative.Native.text_to_anchor("ok"))
+      # credo:disable-for-next-line
+      is_binary(apply(MDExNative.Native, :text_to_anchor, ["ok"]))
   rescue
     _ -> false
   catch

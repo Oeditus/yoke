@@ -14,6 +14,7 @@ defmodule Yoke.CLI.HelpCoverageTest do
   @root Path.expand("../../..", __DIR__)
   @repl_source File.read!(Path.join(@root, "lib/yoke/cli/repl.ex"))
   @formatter_source File.read!(Path.join(@root, "lib/yoke/cli/formatter.ex"))
+  @line_editor_source File.read!(Path.join(@root, "lib/yoke/cli/line_editor.ex"))
 
   # Commands implemented as a literal `handle_input("/name", ...)` or
   # `handle_input("/name " <> ..., ...)` clause.
@@ -90,5 +91,24 @@ defmodule Yoke.CLI.HelpCoverageTest do
     # both assertions above vacuously true.
     assert length(implemented_commands()) > 20
     assert length(menu_commands()) > 20
+  end
+
+  test "every implemented slash command appears in LineEditor tab completions" do
+    [_, block] = Regex.run(~r/@slash_commands \[(.*?)\]/s, @line_editor_source)
+
+    completions =
+      ~r/"(\/[a-z][a-z0-9_\-]*)"/
+      |> Regex.scan(block)
+      |> Enum.map(fn [_, cmd] -> cmd end)
+      |> MapSet.new()
+
+    missing =
+      implemented_commands()
+      |> Enum.reject(&MapSet.member?(completions, &1))
+      |> Enum.sort()
+
+    assert missing == [],
+           "these slash commands are implemented in REPL but missing from LineEditor @slash_commands: " <>
+             Enum.join(missing, ", ")
   end
 end
