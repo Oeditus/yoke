@@ -74,6 +74,9 @@ defmodule Yoke.Interaction.Policy do
     # `/resolve` issue comment confirmation prompt. Denying prevents unattended
     # runs from posting comments or creating PRs without explicit opt-in.
     "resolve_comment" => "deny",
+    # `/review` full-AI PR description gate. Denying stops unattended runs from
+    # auto-commenting without explicit opt-in.
+    "pr_ai_description" => "deny",
     "allow_writes" => false,
     # External integration tools (e.g. Figma, Google Drive) are disabled in
     # headless CI runs unless explicitly opted in.

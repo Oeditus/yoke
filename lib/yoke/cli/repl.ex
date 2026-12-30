@@ -908,7 +908,8 @@ defmodule Yoke.CLI.Repl do
     cwd = Session.get_info(session_pid).cwd
 
     with {:ok, target_args, review_opts} <- Yoke.PRReview.parse_review_args(args, cwd),
-         {:ok, ctx} <- Yoke.PRReview.Context.resolve(target_args, cwd) do
+         {:ok, ctx} <- Yoke.PRReview.Context.resolve(target_args, cwd),
+         :continue <- Yoke.PRReview.AIDescription.check_before_review(ctx, session_pid) do
       IO.puts(
         Formatter.format_info(
           "Reviewing committed changes '#{ctx.base}' vs '#{ctx.head}' at #{String.slice(ctx.head_sha, 0, 12)} (working-tree edits excluded)…"
@@ -1035,6 +1036,9 @@ defmodule Yoke.CLI.Repl do
           Formatter.flush()
       end
     else
+      {:stop, _reason} ->
+        Formatter.flush()
+
       {:error, err} ->
         IO.puts(Formatter.format_error(err))
         Formatter.flush()

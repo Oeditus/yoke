@@ -1126,18 +1126,24 @@ defmodule Yoke.PRReview do
             "view",
             target_str,
             "--json",
-            "number,url,headRefName,baseRefName,headRefOid,baseRefOid,author"
+            "number,url,title,body,headRefName,baseRefName,headRefOid,baseRefOid,author"
           ]
 
         target_str != "" and target_str != "HEAD" ->
-          ["pr", "view", target_str, "--json", "number,url,headRefName,baseRefName,author"]
+          [
+            "pr",
+            "view",
+            target_str,
+            "--json",
+            "number,url,title,body,headRefName,baseRefName,author"
+          ]
 
         true ->
           [
             "pr",
             "view",
             "--json",
-            "number,url,headRefName,baseRefName,headRefOid,baseRefOid,author"
+            "number,url,title,body,headRefName,baseRefName,headRefOid,baseRefOid,author"
           ]
       end
 
@@ -1152,15 +1158,24 @@ defmodule Yoke.PRReview do
                 _ -> nil
               end
 
+            author_is_bot =
+              case Map.get(map, "author") do
+                %{"is_bot" => true} -> true
+                _ -> false
+              end
+
             {:ok,
              %{
                number: num,
                url: url,
+               title: Map.get(map, "title"),
+               body: Map.get(map, "body"),
                head: Map.get(map, "headRefName"),
                base: Map.get(map, "baseRefName"),
                base_sha: Map.get(map, "baseRefOid"),
                head_sha: Map.get(map, "headRefOid"),
-               author: author_login
+               author: author_login,
+               author_is_bot: author_is_bot
              }}
 
           _ ->

@@ -250,6 +250,45 @@ defmodule Yoke.Interaction.TTY do
     end
   end
 
+  def ask(:pr_ai_description, context) do
+    draft = Map.get(context, :comment, "")
+
+    default_options =
+      if Yoke.CLI.Editor.editor_set?() do
+        [
+          "Continue with code review (Recommended)",
+          "Drop comment asking for a human rewrite (and stop)",
+          "Edit comment in $EDITOR and post (and stop)",
+          "Cancel review"
+        ]
+      else
+        [
+          "Continue with code review (Recommended)",
+          "Drop comment asking for a human rewrite (and stop)",
+          "Cancel review"
+        ]
+      end
+
+    options = Map.get(context, :options, default_options)
+
+    answer =
+      Spinner.with_paused(fn ->
+        QuestionPrompt.ask_single_question(Map.get(context, :question, ""), options, false)
+      end)
+
+    case answer do
+      %{custom: text} when is_binary(text) ->
+        trimmed = String.trim(text)
+        if trimmed == "", do: :deny, else: {:answer, trimmed}
+
+      %{selected: [selection]} ->
+        classify_pr_ai_description_selection(selection, draft)
+
+      _ ->
+        :deny
+    end
+  end
+
   def ask(_kind, _context), do: :deny
 
   # The classification helpers below are the exact predicates the pre-seam
@@ -324,6 +363,30 @@ defmodule Yoke.Interaction.TTY do
 
       String.starts_with?(down, "post") ->
         :approve
+
+      true ->
+        :deny
+    end
+  end
+
+  @doc "Maps a `/review` AI-description gate selection onto continue, post comment, edit, or cancel."
+  @spec classify_pr_ai_description_selection(String.t(), String.t()) ::
+          Yoke.Interaction.decision()
+  def classify_pr_ai_description_selection(selection, draft) when is_binary(selection) do
+    down = String.downcase(String.trim(selection))
+
+    cond do
+      String.starts_with?(down, "continue") ->
+        :approve
+
+      String.starts_with?(down, "edit") ->
+        case Yoke.CLI.Editor.edit_text(draft, ext: ".md") do
+          {:ok, amended} when is_binary(amended) and amended != "" -> {:answer, amended}
+          _ -> :deny
+        end
+
+      String.starts_with?(down, "drop") or String.starts_with?(down, "post") ->
+        {:answer, draft}
 
       true ->
         :deny
