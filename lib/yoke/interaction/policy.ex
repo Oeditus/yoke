@@ -32,7 +32,7 @@ defmodule Yoke.Interaction.Policy do
     "max_tool_calls": 120,
     "max_wall_clock_s": 900,
     "max_cost_usd": 2.0,
-    "max_tokens": 20000000
+    "max_tokens": 100000000
   }
   ```
 

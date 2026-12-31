@@ -39,7 +39,7 @@ defmodule Yoke.CI.BudgetTest do
 
       assert b.max_tool_calls == 120
       assert b.max_wall_clock_s == 900
-      assert b.max_tokens == 20_000_000
+      assert b.max_tokens == 100_000_000
       assert b.max_cost_usd == 2.0
     end
 

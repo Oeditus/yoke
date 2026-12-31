@@ -130,14 +130,14 @@ defmodule Yoke.CI.BudgetEnforcementTest do
     assert {:ok, _} = Session.generate_code_review(pid, "main", "feature")
   end
 
-  test "local sessions default to a 20,000,000 token budget when :budget is omitted", %{
+  test "local sessions default to a 100,000,000 token budget when :budget is omitted", %{
     repo: repo
   } do
     pid = session(repo, [Fixture.choice("<findings>[]</findings>")], [])
     state = :sys.get_state(pid)
 
     assert %Budget{
-             max_tokens: 20_000_000,
+             max_tokens: 100_000_000,
              max_tool_calls: nil,
              max_wall_clock_s: nil,
              max_cost_usd: nil

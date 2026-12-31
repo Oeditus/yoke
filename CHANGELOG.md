@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.42.1] - 2026-12-31
+
+### Changed
+
+- **Higher default token budget**: Raised the default `token_budget` / `max_tokens` ceiling from `20,000,000` to `100,000,000` in `Yoke.Config`, `Yoke.Interaction.Policy`, and `docs/CI.md`.
+- **Dependency updates**: Updated `mdex_pure` to `0.1.5` and `metastatic` to `0.48.2` in `mix.lock`.
+
 ## [0.42.0] - 2026-12-30
 
 ### Added

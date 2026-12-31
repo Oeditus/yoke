@@ -14,8 +14,8 @@ defmodule Yoke.ConfigTest do
     assert Config.default_config_value("price_per_million_completion_tokens") == 0.01
   end
 
-  test "defaults local token_budget to 20,000,000 and allows workspace override" do
-    assert Config.default_config_value("token_budget") == 20_000_000
+  test "defaults local token_budget to 100,000,000 and allows workspace override" do
+    assert Config.default_config_value("token_budget") == 100_000_000
 
     tmp_dir =
       Path.join(System.tmp_dir!(), "config_budget_test_#{System.unique_integer([:positive])}")

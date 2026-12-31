@@ -110,7 +110,7 @@ or written.**
   "max_tool_calls": 120,
   "max_wall_clock_s": 900,
   "max_cost_usd": 2.0,
-  "max_tokens": 20000000,
+  "max_tokens": 100000000,
   "max_diff_bytes": 300000
 }
 ```
@@ -388,7 +388,7 @@ the policy document:
 | :--- | :--- | ---: | :--- |
 | `max_tool_calls` | Total tool calls in one run | 120 | `YOKE_MAX_TOOL_CALLS` |
 | `max_wall_clock_s` | Wall-clock seconds in one run | 900 | `YOKE_MAX_WALL_CLOCK_S` |
-| `max_tokens` | Total tokens (prompt + completion) | 20 000 000 | `YOKE_MAX_TOKENS_BUDGET` / `YOKE_TOKEN_BUDGET` |
+| `max_tokens` | Total tokens (prompt + completion) | 100 000 000 | `YOKE_MAX_TOKENS_BUDGET` / `YOKE_TOKEN_BUDGET` |
 | `max_cost_usd` | Estimated USD spend | 2.00 | `YOKE_MAX_COST_USD` |
 
 Every ceiling can be set to `null` in `.yoke/policy.json` (or `unlimited` via

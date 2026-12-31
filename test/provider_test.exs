@@ -68,6 +68,8 @@ defmodule Yoke.ProviderTest do
     assert opts[:api_key] == "deepseek-test"
     assert opts[:model] == "deepseek-flash"
     assert opts[:endpoint] == "https://api.deepseek.com/chat/completions"
+    assert opts[:price_per_million_prompt_tokens] == 0.01
+    assert opts[:price_per_million_completion_tokens] == 0.01
   end
 
   test "local profile rejects a remote endpoint override" do

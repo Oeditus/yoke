@@ -63,7 +63,7 @@ defmodule Yoke.Config do
     # Default local session token budget (prompt + completion). Exceeding this
     # limit aborts the turn fail-closed. Set to `null` (or `YOKE_TOKEN_BUDGET=unlimited`)
     # for unlimited.
-    "token_budget" => 20_000_000,
+    "token_budget" => 100_000_000,
     # Per-request HTTP receive timeout for chat completions (ms). Override via
     # `chat_receive_timeout_ms` in config or `YOKE_CHAT_RECEIVE_TIMEOUT_MS`.
     "chat_receive_timeout_ms" => 300_000,
