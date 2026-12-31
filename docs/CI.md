@@ -663,10 +663,11 @@ installs the binary and both workflow files do the same for the dev tree:
     echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 ```
 
-`scripts/install-dllb.sh` downloads the pinned release tarball, verifies its
-SHA-256 against the release's `SHA256SUMS` **before** making it executable, and
-installs to `~/.local/bin` without `sudo`. It never fails the job on its own —
-pass `DLLB_REQUIRED=1` to opt into that.
+`scripts/install-dllb.sh` downloads the latest release tarball (or a pinned
+release via `DLLB_VERSION`, e.g. `v1.3.0`), verifies its SHA-256 against the
+release's `SHA256SUMS` **before** making it executable, and installs to
+`~/.local/bin` without `sudo`. It never fails the job on its own — pass
+`DLLB_REQUIRED=1` to opt into that.
 
 > **Two separate lookups, one binary.** `~/.local/bin` is on `PATH`, but Ragex's
 > `find_dllb_binary/0` searches `PATH` via `System.find_executable/1`, which

@@ -555,11 +555,17 @@ export PATH="$HOME/.local/bin:$PATH"
 
 Installing `dllb-server` enables persistent, per-project database indexing.
 
-#### Option A: Download Pre-Compiled Binary (Easiest)
+#### Option A: Install Pre-Compiled Binary (Easiest)
 
-1. Go to the [`dllb` GitHub Releases](https://github.com/Oeditus/dllb/releases) page.
-2. Download the `dllb-server` binary for your platform (e.g., Linux or macOS).
-3. Move the binary into your `~/.local/bin` directory (or any directory in your system `$PATH`) and make it executable:
+Run the bundled installer script to download the latest [`dllb` release](https://github.com/Oeditus/dllb/releases) (e.g. `v1.3.0`), verify its SHA-256 checksum, and install `dllb-server` into `~/.local/bin`:
+
+```bash
+./scripts/install-dllb.sh
+# Or pin a specific release:
+# DLLB_VERSION=v1.3.0 ./scripts/install-dllb.sh
+```
+
+Or download manually from the [`dllb` GitHub Releases](https://github.com/Oeditus/dllb/releases) page, extract the archive for your platform (`dllb-v1.3.0-<target>.tar.gz`), and install `dllb-server` into your `$PATH`:
 
 ```bash
 # Move to local bin directory
@@ -847,7 +853,7 @@ jobs:
 | `dry-run` | `'false'` | Resolve review context and exit without calling the model |
 | `post` | `'true'` | Post inline PR review comments (requires `pull-requests: write`) |
 | `with-ragex` | `'false'` | Enable Ragex code intelligence (`dllb-server` + `.ragex`/`.yoke` caches) |
-| `dllb-version` | `''` | `dllb-server` release tag (defaults to latest; `'skip'` to disable) |
+| `dllb-version` | `''` | `dllb-server` release tag (e.g. `v1.3.0`; defaults to latest; `'skip'` to disable) |
 | `upload` | `'true'` | Upload the JSON report artifact |
 | `artifact-name` | `''` | Uploaded artifact name (defaults to `yoke-<command>`) |
 | `yoke-version` | `''` | `yoke` release tag (defaults to latest, cached daily) |

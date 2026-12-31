@@ -8,7 +8,7 @@ defmodule Yoke.MixProject do
   def project do
     [
       app: :yoke,
-      version: "0.42.1",
+      version: "0.43.0",
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
@@ -90,7 +90,7 @@ defmodule Yoke.MixProject do
       {:typle, "~> 0.5"},
       {:lfe, "~> 2.2"},
       ragex_dep(),
-      {:dllb, "~> 0.10"},
+      {:dllb, "~> 0.11"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:oeditus_credo, "~> 0.11", only: [:dev, :test], runtime: false},
@@ -114,7 +114,7 @@ defmodule Yoke.MixProject do
   # Opt-in source override for validating changes before a Ragex Hex release.
   defp ragex_dep do
     case System.get_env("LOCAL_RAGEX") do
-      nil -> {:ragex, "~> 0.51"}
+      nil -> {:ragex, "~> 0.52"}
       path -> {:ragex, path: Path.expand(path), override: true}
     end
   end
