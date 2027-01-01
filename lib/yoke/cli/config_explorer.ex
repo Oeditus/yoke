@@ -1335,7 +1335,7 @@ defmodule Yoke.CLI.ConfigExplorer do
 
   defp save_setting(state, "grepex_enabled" = key, value, message) do
     case Config.put_global(key, value) do
-      {:ok, _} -> refresh_state(state, message <> " (global, next session)")
+      {:ok, _} -> refresh_state(state, message <> " (global, next message)")
       {:error, reason} -> refresh_state(state, "Could not save setting: #{inspect(reason)}")
     end
   end
@@ -2166,7 +2166,7 @@ defmodule Yoke.CLI.ConfigExplorer do
     source =
       cond do
         key == "grepex_enabled" ->
-          "Global only. Discover extra Ragex tools on demand (experimental, next session)."
+          "Global only. Discover extra Ragex tools on demand (experimental, next message)."
 
         File.exists?(local_path) and Map.has_key?(Config.load_config(state.cwd), key) ->
           ".yoke/config.json (Workspace Local)"

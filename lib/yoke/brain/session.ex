@@ -464,7 +464,8 @@ defmodule Yoke.Brain.Session do
       hands: %HandsExecutor{mode: :local},
       messages: initial_messages,
       tools: tools,
-      grepex: if(opts[:interactive] == true and cfg["grepex_enabled"], do: %{}),
+      interactive: opts[:interactive] == true,
+      grepex: nil,
       tool_failure_counts: %{},
       snapshots: [],
       turn_count: 0,
@@ -712,7 +713,7 @@ defmodule Yoke.Brain.Session do
 
   @impl true
   def handle_call({:send_user_message, raw_text}, from, state) do
-    state = Grepex.reset(state)
+    state = Grepex.begin_turn(state)
 
     # Expand @filename, @relative_path, @file://..., @https://... and ambiguous error references ("error above")
     opts = [

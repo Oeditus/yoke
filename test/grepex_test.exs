@@ -128,6 +128,25 @@ defmodule Yoke.GrepexSettingsTest do
     assert Config.load_config(dir)["grepex_enabled"]
   end
 
+  test "the next message picks up both toggles without restarting" do
+    alias Yoke.Brain.Grepex
+    state = %{interactive: true, grepex: nil, hands: %{mode: :local}}
+    extra = %{name: "mcp_ragex_stats", description: "[MCP:ragex] stats", parameters: %{}}
+
+    toggle = fn ->
+      ExUnit.CaptureIO.capture_io(fn ->
+        Repl.handle_input("/config toggle grepex_enabled", nil, nil)
+      end)
+    end
+
+    assert {_, [^extra]} = Grepex.prepare(Grepex.begin_turn(state), [extra])
+    assert toggle.() =~ "next message"
+    assert %{grepex: nil} = Grepex.begin_turn(%{state | interactive: false})
+    assert {active, [%{name: "search_ragex"}]} = Grepex.prepare(Grepex.begin_turn(state), [extra])
+    assert toggle.() =~ "next message"
+    assert {%{grepex: nil}, [^extra]} = Grepex.prepare(Grepex.begin_turn(active), [extra])
+  end
+
   test "explorer and slash command toggle the same global key", %{tmp_dir: dir} do
     state = ConfigExplorer.new_state(dir)
     tree = %{state.tree | config: %{"grepex_enabled" => false}}

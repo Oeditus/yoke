@@ -1758,7 +1758,7 @@ defmodule Yoke.CLI.Repl do
           case Yoke.Config.put_global(k, new_val) do
             {:ok, _} ->
               IO.puts(
-                Formatter.format_success("Global Grepex discovery: #{new_val} (next session)")
+                Formatter.format_success("Global Grepex discovery: #{new_val} (next message)")
               )
 
             {:error, reason} ->

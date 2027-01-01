@@ -21,6 +21,14 @@ defmodule Yoke.Brain.Grepex do
     }
   }
 
+  # Keep the tool set stable throughout a turn, including parallel calls.
+  def begin_turn(%{interactive: true} = state) do
+    config = Yoke.Config.read_json_file(Yoke.Config.global_config_path())
+    %{state | grepex: if(config["grepex_enabled"] === true, do: %{})}
+  end
+
+  def begin_turn(state), do: state
+
   def reset(%{grepex: %{}} = state), do: %{state | grepex: %{}}
   def reset(state), do: state
 
