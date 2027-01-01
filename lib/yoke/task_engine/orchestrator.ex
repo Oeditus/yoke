@@ -228,6 +228,10 @@ defmodule Yoke.TaskEngine.Orchestrator do
     end
   end
 
+  defp run_tool(%{name: "search_ragex", arguments: args}, %{grepex: %{available: [_ | _] = tools}}) do
+    Yoke.Brain.Grepex.search(tools, args)
+  end
+
   defp run_tool(tc, session_state) do
     case Map.get(session_state, :review_context) do
       nil ->

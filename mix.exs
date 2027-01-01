@@ -89,6 +89,8 @@ defmodule Yoke.MixProject do
       {:owl, "~> 0.13"},
       {:typle, "~> 0.5"},
       {:lfe, "~> 2.2"},
+      {:mcp_grepex,
+       github: "layeddie/mcp-grepex", ref: "83a3d7aea3d5b21b49e79ae2648ef5490d618d60"},
       ragex_dep(),
       {:dllb, "~> 0.11"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},

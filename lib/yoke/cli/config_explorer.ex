@@ -1052,8 +1052,7 @@ defmodule Yoke.CLI.ConfigExplorer do
             # Patch only this key in the on-disk file: `state.tree.config` is a
             # *merged* global+local snapshot, so writing it back would copy
             # every global setting into the project config.
-            Config.put_local(key, not val, state.cwd)
-            refresh_state(state, "Toggled setting '#{key}' -> #{not val}")
+            save_setting(state, key, not val, "Toggled setting '#{key}' -> #{not val}")
           else
             %{state | view_mode: :detail, detail_scroll: 0}
           end
@@ -1334,6 +1333,18 @@ defmodule Yoke.CLI.ConfigExplorer do
     end
   end
 
+  defp save_setting(state, "grepex_enabled" = key, value, message) do
+    case Config.put_global(key, value) do
+      {:ok, _} -> refresh_state(state, message <> " (global, next session)")
+      {:error, reason} -> refresh_state(state, "Could not save setting: #{inspect(reason)}")
+    end
+  end
+
+  defp save_setting(state, key, value, message) do
+    Config.put_local(key, value, state.cwd)
+    refresh_state(state, message)
+  end
+
   defp prompt_and_update_setting(state, key, curr_val) do
     val_str = if is_binary(curr_val), do: curr_val, else: inspect(curr_val)
 
@@ -1389,8 +1400,7 @@ defmodule Yoke.CLI.ConfigExplorer do
             input
         end
 
-      Config.put_local(key, new_val, state.cwd)
-      refresh_state(state, "Updated '#{key}' -> #{inspect(new_val)}")
+      save_setting(state, key, new_val, "Updated '#{key}' -> #{inspect(new_val)}")
     else
       state
     end
@@ -2155,6 +2165,9 @@ defmodule Yoke.CLI.ConfigExplorer do
 
     source =
       cond do
+        key == "grepex_enabled" ->
+          "Global only. Discover extra Ragex tools on demand (experimental, next session)."
+
         File.exists?(local_path) and Map.has_key?(Config.load_config(state.cwd), key) ->
           ".yoke/config.json (Workspace Local)"
 

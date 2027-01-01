@@ -877,6 +877,10 @@ jobs:
 
 ## Configuration
 
+**Experimental Ragex tool discovery** is off by default. Run `/config toggle grepex_enabled` or toggle `grepex_enabled` in the settings explorer, then start a new interactive session. This setting is global only. Toggle it again to restore the full tool list.
+
+With discovery enabled, local sessions keep the Ragex tools named in the system prompt and common graph queries available. [Grepex](https://github.com/layeddie/mcp-grepex) searches the remaining tool definitions in memory. Each `search_ragex` call makes up to five matching tools available on the next request. Up to ten discoveries are retained during a user turn. Their normal permissions still apply. This reduces initial context but may require extra requests or cause the model to miss a tool.
+
 `yoke` reads settings from `~/.yoke/config.json` (global) merged with `.yoke/config.json` (per-workspace override, taking precedence). Notable keys:
 
 | Key | Default | Purpose |
