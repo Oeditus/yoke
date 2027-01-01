@@ -36,7 +36,7 @@ defmodule Yoke.Brain.Grepex do
     else
       selected = Map.get(previous, :selected, []) |> Enum.filter(&(&1 in extra))
       available = extra -- selected
-      search = if available == [], do: [], else: [@search]
+      search = if available == [], do: [], else: [search_tool(core)]
       visible = core ++ selected ++ search
 
       snapshot = %{
@@ -50,6 +50,22 @@ defmodule Yoke.Brain.Grepex do
   end
 
   def prepare(state, tools), do: {reset(state), tools}
+
+  # Point to native structural queries only when they survived session filtering.
+  defp search_tool(core) do
+    names = MapSet.new(core, & &1.name)
+
+    hints =
+      for {name, purpose} <- [
+            {"mcp_ragex_find_callers", "direct callers"},
+            {"mcp_ragex_query_graph", "module relationships"},
+            {"mcp_ragex_metaast_search", "AST patterns"}
+          ],
+          MapSet.member?(names, name),
+          do: " Use #{name} directly for #{purpose}."
+
+    %{@search | description: @search.description <> Enum.join(hints)}
+  end
 
   defp deferred?(%{name: "mcp_ragex_" <> name, description: "[MCP:ragex] " <> _}),
     do: name not in @core

@@ -84,6 +84,16 @@ defmodule Yoke.Brain.GrepexTest do
     refute Grepex.hidden?(next, "mcp_ragex_extra_15")
   end
 
+  test "discovery points only to structural queries available on this request" do
+    extra = tool("mcp_ragex_mcp_stats")
+    graph = tool("mcp_ragex_query_graph")
+    {_, [^graph, search]} = Grepex.prepare(@state, [graph, extra])
+    assert search.description =~ graph.name
+    refute search.description =~ "mcp_ragex_find_callers"
+    {_, [filtered]} = Grepex.prepare(@state, [extra])
+    refute filtered.description =~ graph.name
+  end
+
   test "invalid searches fail without adding definitions" do
     for terms <- [nil, [], [" "], [3], List.duplicate("a", 17)] do
       assert {:error, _} = Grepex.search([], %{"keywords" => terms})
