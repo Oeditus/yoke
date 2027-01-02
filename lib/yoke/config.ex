@@ -10,6 +10,7 @@ defmodule Yoke.Config do
     # "auto_approve" | "ask_confirm"
     "permission_mode" => "ask_confirm",
     # Per-tool overrides: e.g. %{"bash" => "confirm", "read_file" => "allow"}
+    "grepex_enabled" => false,
     "tool_permissions" => %{},
     "sandbox_workspace" => false,
     "temperature" => 0.7,
@@ -412,6 +413,8 @@ defmodule Yoke.Config do
     defaults()
     |> Map.merge(merged_cfg)
     |> Map.merge(env_config_overrides())
+    # Project files cannot opt a user into experimental discovery.
+    |> Map.put("grepex_enabled", global_cfg["grepex_enabled"] === true)
     |> Map.put("tool_permissions", combined_perms)
     |> Map.put("mcp_servers", combined_mcp)
     |> Map.put("integrations", combined_integrations)

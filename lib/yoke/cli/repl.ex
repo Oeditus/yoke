@@ -33,6 +33,7 @@ defmodule Yoke.CLI.Repl do
         Yoke.CLI.Main.generate_uuid()
 
     session_opts = [
+      interactive: true,
       session_id: session_id,
       provider: opts[:provider]
     ]
@@ -1752,7 +1753,20 @@ defmodule Yoke.CLI.Repl do
         cfg = Yoke.Config.load_config()
         current = if is_boolean(Map.get(cfg, k)), do: Map.get(cfg, k), else: default_val
         new_val = not current
-        persist_local(k, new_val, "Toggled config setting '#{k}' to #{new_val}")
+
+        if k == "grepex_enabled" do
+          case Yoke.Config.put_global(k, new_val) do
+            {:ok, _} ->
+              IO.puts(
+                Formatter.format_success("Global Grepex discovery: #{new_val} (next message)")
+              )
+
+            {:error, reason} ->
+              IO.puts(Formatter.format_error(reason))
+          end
+        else
+          persist_local(k, new_val, "Toggled config setting '#{k}' to #{new_val}")
+        end
 
         if k == "explicit_questions_enabled" and is_pid(session_pid) do
           Yoke.Brain.Session.set_explicit_questions(session_pid, new_val)

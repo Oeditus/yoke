@@ -10,6 +10,7 @@ defmodule Yoke.Brain.Session do
 
   alias Yoke.Brain.AgentLoop
   alias Yoke.Brain.ContextCompressor
+  alias Yoke.Brain.Grepex
   alias Yoke.Brain.SessionStore
   alias Yoke.CLI.ContextExpander
   alias Yoke.CLI.Formatter
@@ -463,6 +464,8 @@ defmodule Yoke.Brain.Session do
       hands: %HandsExecutor{mode: :local},
       messages: initial_messages,
       tools: tools,
+      interactive: opts[:interactive] == true,
+      grepex: nil,
       tool_failure_counts: %{},
       snapshots: [],
       turn_count: 0,
@@ -710,6 +713,8 @@ defmodule Yoke.Brain.Session do
 
   @impl true
   def handle_call({:send_user_message, raw_text}, from, state) do
+    state = Grepex.begin_turn(state)
+
     # Expand @filename, @relative_path, @file://..., @https://... and ambiguous error references ("error above")
     opts = [
       sandbox_workspace: state.sandbox_workspace,
@@ -2056,7 +2061,9 @@ defmodule Yoke.Brain.Session do
         end
       end
 
-    case DeepSeekAPI.chat_completion(sanitized_messages, effective_tools, opts) do
+    {state, visible_tools} = Grepex.prepare(state, effective_tools)
+
+    case DeepSeekAPI.chat_completion(sanitized_messages, visible_tools, opts) do
       {:ok, %{finish_reason: reason} = response}
       when reason in ["length", "content_filter"] and is_map_key(state, :review_context) ->
         handle_text_response_turn(Map.delete(state, :temporarily_disabled_tools), response, depth)
@@ -3374,7 +3381,7 @@ defmodule Yoke.Brain.Session do
       )
 
     all_messages = tool_messages ++ system_notices
-    {all_messages, final_state}
+    {all_messages, Grepex.remember(final_state, executed_batch)}
   end
 
   defp update_issue_tracker(state, tc, exec_res) do
@@ -3460,6 +3467,9 @@ defmodule Yoke.Brain.Session do
         end
 
     cond do
+      Grepex.hidden?(state, tool_name) ->
+        {:deny, "Tool not available in this request. Discover it with search_ragex first.", state}
+
       sandbox_violation ->
         {:deny, "Access denied: one or more file paths are outside active sandbox bounds.", state}
 
