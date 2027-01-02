@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.44.0] - 2027-01-02
+
+### Added
+
+- **Fork PR guard in `action.yml`**: Added `skip-on-fork` input (default `'true'`) and `skipped` output (default `'false'`) to skip model-requiring commands (`review`, `describe`, `run`) cleanly with a notice and step summary when triggered by a fork `pull_request` without API credentials, while leaving static commands (`lint`, `audit`, `rag`) and `dry-run: 'true'` unaffected.
+- **External PR lint and safe manual review in `.github/workflows/yoke-review.yml`**: Guarded the automatic `review` job to same-repo PRs, added a `fork-lint` job running `yoke lint` without credentials on external PRs, and added a maintainer-triggered `workflow_dispatch` `manual-review` job (`pr` and optional `head-sha` inputs) that keeps the working tree on trusted `main` and fetches PR commits as git objects only.
+- **Fork PR documentation and tests**: Documented fork PR handling and safe manual review dispatch in `docs/CI.md` and added unit tests for the action fork guard in `test/action_cache_test.exs`.
+
 ## [0.43.0] - 2026-12-31
 
 ### Changed
