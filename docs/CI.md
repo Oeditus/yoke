@@ -284,6 +284,32 @@ jobs:
           fail-on: high
 ```
 
+### 3.5 External / fork pull requests
+
+On `pull_request` events from forks, GitHub Actions withholds repository secrets
+and downgrades `GITHUB_TOKEN` to read-only. Without a guard, `yoke review` fails
+with exit code `3` (no API credentials configured).
+
+- **Built-in action guard:** `action.yml` defaults to `skip-on-fork: 'true'`,
+  which skips model-requiring commands (`review`, `describe`, `run`) with a
+  notice and `outputs.skipped == 'true'` before installing or building when a
+  fork PR has no API credentials. Static commands (`lint`, `audit`, `rag`) and
+  `dry-run: 'true'` continue to run normally. Set `skip-on-fork: 'false'` if you
+  prefer the job to fail instead.
+- **Avoid naive `pull_request_target`:** Do not simply switch `pull_request` to
+  `pull_request_target` while checking out the PR head with secrets exposed —
+  untrusted fork code could exfiltrate API keys or `GITHUB_TOKEN`.
+- **Safe maintainer-triggered review:** To review an external PR after
+  inspecting its diff, dispatch `yoke-review.yml` manually from `main` (it keeps
+  the working tree on trusted `main` and fetches the PR commits as git objects
+  only):
+
+```bash
+gh workflow run yoke-review.yml -f pr=32
+# Optionally pin the exact inspected commit SHA:
+gh workflow run yoke-review.yml -f pr=32 -f head-sha=<commit-sha>
+```
+
 ---
 
 ## 4. `yoke review`
@@ -820,9 +846,9 @@ optional and fail-open:
 `format`, `max-cost`, `max-diff-bytes`, `dry-run`, `elixir-plugins`, `post`,
 `with-ragex`, `dllb-version`, `upload`, `artifact-name`, `yoke-version`,
 `build-from-source`, `elixir-version`, `otp-version`, `cloud-endpoint`,
-`cloud-token`, `cloud-upload`.
+`cloud-token`, `cloud-upload`, `skip-on-fork`.
 
-Outputs: `findings-count`, `max-severity`, `run-uid`, `report-path`.
+Outputs: `findings-count`, `max-severity`, `run-uid`, `report-path`, `skipped`.
 
 `scripts/install.sh` downloads the pinned escript and **verifies its SHA-256
 before making it executable**, so a corrupted or tampered download can never

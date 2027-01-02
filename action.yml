@@ -120,25 +120,98 @@ inputs:
     description: 'Automatically upload completed review artifacts to Yoke Cloud when an endpoint is configured (fail-open).'
     required: false
     default: 'true'
+  skip-on-fork:
+    description: >
+      Skip model-requiring commands (review, describe, run) cleanly when triggered
+      by a pull_request from a fork without API credentials. Set to 'false' to
+      fail instead.
+    required: false
+    default: 'true'
 
 outputs:
   findings-count:
     description: 'Number of issues found (endorsements excluded).'
-    value: ${{ steps.review.outputs.findings-count }}
+    value: ${{ steps.review.outputs.findings-count || '0' }}
   max-severity:
     description: 'Highest issue severity found, or "none".'
-    value: ${{ steps.review.outputs.max-severity }}
+    value: ${{ steps.review.outputs.max-severity || 'none' }}
   run-uid:
     description: 'Stable identifier for this review run.'
-    value: ${{ steps.review.outputs.run-uid }}
+    value: ${{ steps.review.outputs.run-uid || '' }}
   report-path:
     description: 'Path to the JSON artifact describing the run.'
-    value: ${{ steps.review.outputs.report-path }}
+    value: ${{ steps.review.outputs.report-path || '' }}
+  skipped:
+    description: '"true" when the run was skipped (e.g. fork pull request without credentials), otherwise "false".'
+    value: ${{ steps.fork-guard.outputs.skipped || 'false' }}
 
 runs:
   using: 'composite'
   steps:
+    - name: Check fork PR guard
+      id: fork-guard
+      shell: bash
+      env:
+        INPUT_SKIP_ON_FORK: ${{ inputs.skip-on-fork }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        INPUT_PROVIDER: ${{ inputs.provider }}
+        INPUT_ENDPOINT: ${{ inputs.endpoint }}
+        EVENT_NAME: ${{ github.event_name }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        REPOSITORY: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+
+        skipped=false
+        needs_model=false
+        case "${INPUT_COMMAND:-}" in
+          review)
+            [ "${INPUT_DRY_RUN:-false}" != "true" ] && needs_model=true
+            ;;
+          describe|run)
+            needs_model=true
+            ;;
+        esac
+
+        if [ "${INPUT_SKIP_ON_FORK:-true}" = "true" ] && \
+           [ "${EVENT_NAME:-}" = "pull_request" ] && \
+           [ "${HEAD_REPO:-}" != "${REPOSITORY:-}" ] && \
+           [ "$needs_model" = "true" ]; then
+          has_credentials=false
+          for var in YOKE_API_KEY OPENAI_API_KEY LLM_API_KEY DEEPSEEK_API_KEY OPENROUTER_API_KEY OPENCODE_API_KEY OPENCODE_ZEN_API_KEY; do
+            if [ -n "${!var:-}" ]; then
+              has_credentials=true
+              break
+            fi
+          done
+
+          case "${INPUT_PROVIDER:-}" in
+            local|local-*) has_credentials=true ;;
+          esac
+          case "${INPUT_ENDPOINT:-}" in
+            http://localhost*|http://127.0.0.1*|http://\[::1\]*|https://localhost*|https://127.0.0.1*)
+              has_credentials=true
+              ;;
+          esac
+
+          if [ "$has_credentials" = "false" ]; then
+            skipped=true
+            echo "::notice title=Yoke skipped on fork PR::Skipping 'yoke ${INPUT_COMMAND:-review}' because this pull request comes from a fork without API credentials. Set skip-on-fork: 'false' to fail instead."
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "### Yoke ${INPUT_COMMAND:-review} skipped"
+                echo ""
+                echo "Skipped because this pull request comes from a fork (\`${HEAD_REPO:-unknown}\`) where GitHub Actions does not expose repository secrets."
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+        fi
+
+        echo "skipped=$skipped" >> "$GITHUB_OUTPUT"
+
     - name: Install Elixir and Erlang
+      if: ${{ steps.fork-guard.outputs.skipped != 'true' }}
       uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
       with:
         elixir-version: ${{ inputs.elixir-version }}
@@ -146,6 +219,7 @@ runs:
 
     - name: Prepare binary cache keys
       id: binary-cache
+      if: ${{ steps.fork-guard.outputs.skipped != 'true' }}
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -185,7 +259,7 @@ runs:
     - name: Restore yoke binary
       # Source builds must never be satisfied by a downloaded release cache.
       id: yoke-cache
-      if: ${{ inputs.build-from-source != 'true' }}
+      if: ${{ steps.fork-guard.outputs.skipped != 'true' && inputs.build-from-source != 'true' }}
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.local/bin/yoke
@@ -193,7 +267,7 @@ runs:
 
     - name: Install yoke
       id: install
-      if: ${{ inputs.build-from-source == 'true' || steps.yoke-cache.outputs.cache-hit != 'true' }}
+      if: ${{ steps.fork-guard.outputs.skipped != 'true' && (inputs.build-from-source == 'true' || steps.yoke-cache.outputs.cache-hit != 'true') }}
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -223,7 +297,7 @@ runs:
 
     - name: Restore dllb binary
       id: dllb-cache
-      if: ${{ inputs.with-ragex == 'true' && inputs.dllb-version != 'skip' }}
+      if: ${{ steps.fork-guard.outputs.skipped != 'true' && inputs.with-ragex == 'true' && inputs.dllb-version != 'skip' }}
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.local/bin/dllb-server
@@ -236,7 +310,7 @@ runs:
     # The installer never fails the job on its own: dllb is an accelerator.
     - name: Install dllb-server
       id: dllb
-      if: ${{ inputs.with-ragex == 'true' && inputs.dllb-version != 'skip' && steps.dllb-cache.outputs.cache-hit != 'true' }}
+      if: ${{ steps.fork-guard.outputs.skipped != 'true' && inputs.with-ragex == 'true' && inputs.dllb-version != 'skip' && steps.dllb-cache.outputs.cache-hit != 'true' }}
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -251,7 +325,7 @@ runs:
     # a 2-4 minute cold index into a warm start. Both are keyed on the sources
     # they describe, so a stale graph is never reused after a code change.
     - name: Restore Ragex and yoke caches
-      if: ${{ inputs.with-ragex == 'true' }}
+      if: ${{ steps.fork-guard.outputs.skipped != 'true' && inputs.with-ragex == 'true' }}
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
@@ -267,7 +341,7 @@ runs:
           ${{ runner.os }}-ragex-v3-
 
     - name: Remove stale dllb runtime state
-      if: ${{ inputs.with-ragex == 'true' }}
+      if: ${{ steps.fork-guard.outputs.skipped != 'true' && inputs.with-ragex == 'true' }}
       shell: bash
       run: |
         rm -f .ragex/dllb.instance.json .ragex/*.sock
@@ -275,6 +349,7 @@ runs:
 
     - name: Resolve review range
       id: range
+      if: ${{ steps.fork-guard.outputs.skipped != 'true' }}
       shell: bash
       env:
         INPUT_BASE: ${{ inputs.base }}
@@ -305,6 +380,7 @@ runs:
 
     - name: Run yoke ${{ inputs.command }}
       id: review
+      if: ${{ steps.fork-guard.outputs.skipped != 'true' }}
       shell: bash
       env:
         # `gh` is preinstalled on GitHub-hosted runners and reads this.

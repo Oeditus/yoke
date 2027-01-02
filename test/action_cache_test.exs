@@ -101,6 +101,67 @@ defmodule Yoke.ActionCacheTest do
     end
   end
 
+  @tag :tmp_dir
+  test "fork PR guard skips model commands on fork PRs without credentials", %{tmp_dir: dir} do
+    guard = step(@action, "Check fork PR guard")
+    [_, script] = String.split(guard, "run: |\n", parts: 2)
+
+    run_guard = fn extra_env ->
+      output = Path.join(dir, "output-#{System.unique_integer([:positive])}")
+      summary = Path.join(dir, "summary-#{System.unique_integer([:positive])}")
+
+      base_env = %{
+        "GITHUB_OUTPUT" => output,
+        "GITHUB_STEP_SUMMARY" => summary,
+        "INPUT_SKIP_ON_FORK" => "true",
+        "INPUT_COMMAND" => "review",
+        "INPUT_DRY_RUN" => "false",
+        "INPUT_PROVIDER" => "",
+        "INPUT_ENDPOINT" => "",
+        "EVENT_NAME" => "pull_request",
+        "HEAD_REPO" => "contributor/yoke",
+        "REPOSITORY" => "Oeditus/yoke",
+        "DEEPSEEK_API_KEY" => nil,
+        "YOKE_API_KEY" => nil,
+        "OPENAI_API_KEY" => nil,
+        "LLM_API_KEY" => nil,
+        "OPENROUTER_API_KEY" => nil,
+        "OPENCODE_API_KEY" => nil,
+        "OPENCODE_ZEN_API_KEY" => nil
+      }
+
+      env = Map.merge(base_env, Map.new(extra_env)) |> Enum.to_list()
+      assert {stdout, 0} = System.cmd("bash", ["-c", script], env: env)
+      {File.read!(output), stdout, File.exists?(summary) && File.read!(summary)}
+    end
+
+    # Fork PR + review + no credentials -> skipped
+    {out, stdout, summary} = run_guard.(%{})
+    assert out =~ "skipped=true\n"
+    assert stdout =~ "::notice title=Yoke skipped on fork PR::"
+    assert summary =~ "contributor/yoke"
+
+    # Same-repo PR + review + no credentials -> not skipped (fails loudly as misconfig)
+    {out, _, _} = run_guard.(%{"HEAD_REPO" => "Oeditus/yoke"})
+    assert out =~ "skipped=false\n"
+
+    # Fork PR + review + credentials present -> not skipped
+    {out, _, _} = run_guard.(%{"DEEPSEEK_API_KEY" => "sk-test"})
+    assert out =~ "skipped=false\n"
+
+    # Fork PR + lint (no model needed) -> not skipped
+    {out, _, _} = run_guard.(%{"INPUT_COMMAND" => "lint"})
+    assert out =~ "skipped=false\n"
+
+    # Fork PR + review --dry-run -> not skipped
+    {out, _, _} = run_guard.(%{"INPUT_DRY_RUN" => "true"})
+    assert out =~ "skipped=false\n"
+
+    # Fork PR + skip-on-fork: false -> not skipped
+    {out, _, _} = run_guard.(%{"INPUT_SKIP_ON_FORK" => "false"})
+    assert out =~ "skipped=false\n"
+  end
+
   defp step(source, name) do
     source
     |> String.split(~r/(?=^\s*- name: )/m)
